@@ -2,47 +2,102 @@ package com.example.fakesapp;
 
 public class MessageItem {
 
-    private final String id;
-    private final String conversationId;
-    private final String senderId;
-    private final String content;
-    private final String createdAt;
+    public static final String STATUS_SENT = "sent";
+    public static final String STATUS_DELIVERED = "delivered";
+    public static final String STATUS_READ = "read";
+
+    private String id;
+    private String conversationId;
+    private String senderId;
+    private String content;
+    private String messageType;
+    private String createdAt;
+    private String deliveredAt;
+    private String readAt;
+    private String status;
+
+    public MessageItem() {
+    }
 
     public MessageItem(
             String id,
             String conversationId,
             String senderId,
             String content,
-            String createdAt
+            String createdAt,
+            String status
     ) {
         this.id = id;
         this.conversationId = conversationId;
         this.senderId = senderId;
         this.content = content;
         this.createdAt = createdAt;
+        setStatus(status);
     }
 
-    public String getId() {
-        return id;
-    }
-
-    public String getConversationId() {
-        return conversationId;
-    }
-
-    public String getSenderId() {
-        return senderId;
-    }
-
-    public String getContent() {
-        return content;
-    }
-
-    public String getCreatedAt() {
-        return createdAt;
+    public MessageItem(
+            String id,
+            String conversationId,
+            String senderId,
+            String content,
+            String messageType,
+            String createdAt,
+            String deliveredAt,
+            String readAt
+    ) {
+        this.id = id;
+        this.conversationId = conversationId;
+        this.senderId = senderId;
+        this.content = content;
+        this.messageType = messageType;
+        this.createdAt = createdAt;
+        this.deliveredAt = deliveredAt;
+        this.readAt = readAt;
     }
 
     public boolean isSentByMe(String currentUserId) {
         return currentUserId != null && currentUserId.equals(senderId);
+    }
+
+    public String getId() { return id; }
+    public void setId(String id) { this.id = id; }
+
+    public String getConversationId() { return conversationId; }
+    public void setConversationId(String conversationId) { this.conversationId = conversationId; }
+
+    public String getSenderId() { return senderId; }
+    public void setSenderId(String senderId) { this.senderId = senderId; }
+
+    public String getContent() { return content; }
+    public void setContent(String content) { this.content = content; }
+
+    public String getMessageType() { return messageType; }
+    public void setMessageType(String messageType) { this.messageType = messageType; }
+
+    public String getCreatedAt() { return createdAt; }
+    public void setCreatedAt(String createdAt) { this.createdAt = createdAt; }
+
+    public String getDeliveredAt() { return deliveredAt; }
+    public void setDeliveredAt(String deliveredAt) { this.deliveredAt = deliveredAt; }
+
+    public String getReadAt() { return readAt; }
+    public void setReadAt(String readAt) { this.readAt = readAt; }
+
+    public String getStatus() { return status; }
+
+    public void setStatus(String status) {
+        this.status = status;
+        if (STATUS_DELIVERED.equalsIgnoreCase(status)) {
+            if (this.deliveredAt == null || this.deliveredAt.isEmpty()) {
+                this.deliveredAt = "delivered";
+            }
+        } else if (STATUS_READ.equalsIgnoreCase(status)) {
+            if (this.deliveredAt == null || this.deliveredAt.isEmpty()) {
+                this.deliveredAt = "delivered";
+            }
+            if (this.readAt == null || this.readAt.isEmpty()) {
+                this.readAt = "read";
+            }
+        }
     }
 }

@@ -57,8 +57,14 @@ public class MessageRepository {
         void onError(String errorMessage);
     }
 
+    public interface LastSeenCallback {
+        void onSuccess(String lastSeenIso);
+        void onError(String errorMessage);
+    }
+
     public interface RealtimeChatCallback {
         void onNewMessage(MessageItem message);
+        void onMessageStatusUpdated(String messageId, String newStatus);
         void onPeerTypingChanged(boolean isTyping);
         void onPeerPresenceChanged(boolean isOnline);
         void onError(String errorMessage);
@@ -90,7 +96,7 @@ public class MessageRepository {
         executorService.execute(() -> {
             HttpUrl url = HttpUrl.parse(SUPABASE_URL + "/rest/v1/messages")
                     .newBuilder()
-                    .addQueryParameter("select", "id,conversation_id,sender_id,content,created_at")
+                    .addQueryParameter("select", "id,conversation_id,sender_id,content,message_type,created_at,status,delivered_at,read_at")
                     .addQueryParameter("conversation_id", "eq." + conversationId)
                     .addQueryParameter("order", "created_at.asc")
                     .build();
@@ -164,6 +170,7 @@ public class MessageRepository {
                 payload.put("conversation_id", conversationId);
                 payload.put("sender_id", senderId);
                 payload.put("content", content.trim());
+                payload.put("status", MessageItem.STATUS_SENT);
 
                 RequestBody requestBody = RequestBody.create(payload.toString(), JSON);
 
@@ -205,6 +212,264 @@ public class MessageRepository {
                 });
             } catch (Exception e) {
                 postErrorSend(callback, "Error al preparar el envío: " + e.getMessage());
+            }
+        });
+    }
+
+    public void markMessagesAsRead(
+            String accessToken,
+            String conversationId,
+            String currentUserId
+    ) {
+        if (accessToken == null || accessToken.trim().isEmpty()
+                || conversationId == null || conversationId.trim().isEmpty()
+                || currentUserId == null || currentUserId.trim().isEmpty()) {
+            return;
+        }
+
+        executorService.execute(() -> {
+            try {
+                HttpUrl url = HttpUrl.parse(SUPABASE_URL + "/rest/v1/messages")
+                        .newBuilder()
+                        .addQueryParameter("conversation_id", "eq." + conversationId.trim())
+                        .addQueryParameter("sender_id", "neq." + currentUserId.trim())
+                        .addQueryParameter("status", "neq." + MessageItem.STATUS_READ)
+                        .build();
+
+                JSONObject payload = new JSONObject();
+                payload.put("status", MessageItem.STATUS_READ);
+
+                RequestBody body = RequestBody.create(payload.toString(), JSON);
+
+                Request request = new Request.Builder()
+                        .url(url)
+                        .addHeader("apikey", SUPABASE_ANON_KEY)
+                        .addHeader("Authorization", "Bearer " + accessToken)
+                        .addHeader("Content-Type", "application/json")
+                        .addHeader("Prefer", "return=minimal")
+                        .patch(body)
+                        .build();
+
+                httpClient.newCall(request).enqueue(new Callback() {
+                    @Override
+                    public void onFailure(Call call, IOException e) {
+                    }
+
+                    @Override
+                    public void onResponse(Call call, Response response) {
+                        response.close();
+                    }
+                });
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    public void markSingleMessageStatus(
+            String accessToken,
+            String messageId,
+            String currentUserId,
+            String newStatus
+    ) {
+        if (accessToken == null || accessToken.trim().isEmpty()
+                || messageId == null || messageId.trim().isEmpty()
+                || currentUserId == null || currentUserId.trim().isEmpty()
+                || newStatus == null || newStatus.trim().isEmpty()) {
+            return;
+        }
+
+        executorService.execute(() -> {
+            try {
+                HttpUrl url = HttpUrl.parse(SUPABASE_URL + "/rest/v1/messages")
+                        .newBuilder()
+                        .addQueryParameter("id", "eq." + messageId.trim())
+                        .addQueryParameter("sender_id", "neq." + currentUserId.trim())
+                        .build();
+
+                JSONObject payload = new JSONObject();
+                payload.put("status", newStatus.trim());
+
+                RequestBody body = RequestBody.create(payload.toString(), JSON);
+
+                Request request = new Request.Builder()
+                        .url(url)
+                        .addHeader("apikey", SUPABASE_ANON_KEY)
+                        .addHeader("Authorization", "Bearer " + accessToken)
+                        .addHeader("Content-Type", "application/json")
+                        .addHeader("Prefer", "return=minimal")
+                        .patch(body)
+                        .build();
+
+                httpClient.newCall(request).enqueue(new Callback() {
+                    @Override
+                    public void onFailure(Call call, IOException e) {
+                    }
+
+                    @Override
+                    public void onResponse(Call call, Response response) {
+                        response.close();
+                    }
+                });
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    public void updateMyLastSeen(String accessToken) {
+        if (accessToken == null || accessToken.trim().isEmpty()) {
+            return;
+        }
+
+        executorService.execute(() -> {
+            RequestBody emptyBody = RequestBody.create("{}", JSON);
+            Request request = new Request.Builder()
+                    .url(SUPABASE_URL + "/rest/v1/rpc/update_last_seen")
+                    .addHeader("apikey", SUPABASE_ANON_KEY)
+                    .addHeader("Authorization", "Bearer " + accessToken)
+                    .addHeader("Content-Type", "application/json")
+                    .post(emptyBody)
+                    .build();
+
+            httpClient.newCall(request).enqueue(new Callback() {
+                @Override
+                public void onFailure(Call call, IOException e) {
+                }
+
+                @Override
+                public void onResponse(Call call, Response response) {
+                    response.close();
+                }
+            });
+        });
+    }
+
+    public void fetchOtherUserLastSeen(
+            String accessToken,
+            String conversationId,
+            String currentUserId,
+            LastSeenCallback callback
+    ) {
+        if (accessToken == null || accessToken.trim().isEmpty()
+                || conversationId == null || conversationId.trim().isEmpty()
+                || currentUserId == null || currentUserId.trim().isEmpty()) {
+            if (callback != null) {
+                mainHandler.post(() -> callback.onError("Parámetros inválidos."));
+            }
+            return;
+        }
+
+        executorService.execute(() -> {
+            HttpUrl memberUrl = HttpUrl.parse(SUPABASE_URL + "/rest/v1/conversation_members")
+                    .newBuilder()
+                    .addQueryParameter("select", "user_id")
+                    .addQueryParameter("conversation_id", "eq." + conversationId.trim())
+                    .addQueryParameter("user_id", "neq." + currentUserId.trim())
+                    .addQueryParameter("limit", "1")
+                    .build();
+
+            Request memberReq = new Request.Builder()
+                    .url(memberUrl)
+                    .addHeader("apikey", SUPABASE_ANON_KEY)
+                    .addHeader("Authorization", "Bearer " + accessToken)
+                    .get()
+                    .build();
+
+            httpClient.newCall(memberReq).enqueue(new Callback() {
+                @Override
+                public void onFailure(Call call, IOException e) {
+                    if (callback != null) {
+                        mainHandler.post(() -> callback.onError(e.getMessage()));
+                    }
+                }
+
+                @Override
+                public void onResponse(Call call, Response response) throws IOException {
+                    String body = response.body() != null ? response.body().string() : "";
+                    if (!response.isSuccessful()) {
+                        if (callback != null) {
+                            mainHandler.post(() -> callback.onError("Error (" + response.code() + ")"));
+                        }
+                        return;
+                    }
+
+                    try {
+                        JSONArray arr = new JSONArray(body);
+                        if (arr.length() == 0) {
+                            if (callback != null) {
+                                mainHandler.post(() -> callback.onSuccess(""));
+                            }
+                            return;
+                        }
+                        String otherUserId = arr.getJSONObject(0).optString("user_id", "");
+                        if (otherUserId.isEmpty()) {
+                            if (callback != null) {
+                                mainHandler.post(() -> callback.onSuccess(""));
+                            }
+                            return;
+                        }
+                        consultarPerfilLastSeen(accessToken, otherUserId, callback);
+                    } catch (Exception e) {
+                        if (callback != null) {
+                            mainHandler.post(() -> callback.onError(e.getMessage()));
+                        }
+                    }
+                }
+            });
+        });
+    }
+
+    private void consultarPerfilLastSeen(
+            String accessToken,
+            String otherUserId,
+            LastSeenCallback callback
+    ) {
+        HttpUrl profileUrl = HttpUrl.parse(SUPABASE_URL + "/rest/v1/profiles")
+                .newBuilder()
+                .addQueryParameter("select", "last_seen")
+                .addQueryParameter("id", "eq." + otherUserId)
+                .addQueryParameter("limit", "1")
+                .build();
+
+        Request profileReq = new Request.Builder()
+                .url(profileUrl)
+                .addHeader("apikey", SUPABASE_ANON_KEY)
+                .addHeader("Authorization", "Bearer " + accessToken)
+                .get()
+                .build();
+
+        httpClient.newCall(profileReq).enqueue(new Callback() {
+            @Override
+            public void onFailure(Call call, IOException e) {
+                if (callback != null) {
+                    mainHandler.post(() -> callback.onError(e.getMessage()));
+                }
+            }
+
+            @Override
+            public void onResponse(Call call, Response response) throws IOException {
+                String body = response.body() != null ? response.body().string() : "";
+                if (!response.isSuccessful()) {
+                    if (callback != null) {
+                        mainHandler.post(() -> callback.onError("Error (" + response.code() + ")"));
+                    }
+                    return;
+                }
+
+                try {
+                    JSONArray arr = new JSONArray(body);
+                    String lastSeen = "";
+                    if (arr.length() > 0) {
+                        lastSeen = arr.getJSONObject(0).optString("last_seen", "");
+                    }
+                    final String finalLastSeen = "null".equalsIgnoreCase(lastSeen) ? "" : lastSeen;
+                    if (callback != null) {
+                        mainHandler.post(() -> callback.onSuccess(finalLastSeen));
+                    }
+                } catch (Exception e) {
+                    if (callback != null) {
+                        mainHandler.post(() -> callback.onError(e.getMessage()));
+                    }
+                }
             }
         });
     }
@@ -327,8 +592,15 @@ public class MessageRepository {
             insertBinding.put("table", "messages");
             insertBinding.put("filter", "conversation_id=eq." + conversationId);
 
+            JSONObject updateBinding = new JSONObject();
+            updateBinding.put("event", "UPDATE");
+            updateBinding.put("schema", "public");
+            updateBinding.put("table", "messages");
+            updateBinding.put("filter", "conversation_id=eq." + conversationId);
+
             JSONArray postgresChanges = new JSONArray();
             postgresChanges.put(insertBinding);
+            postgresChanges.put(updateBinding);
 
             JSONObject broadcastConfig = new JSONObject();
             broadcastConfig.put("ack", false);
@@ -414,11 +686,20 @@ public class MessageRepository {
 
             if ("postgres_changes".equals(event)) {
                 JSONObject data = payload.optJSONObject("data");
-                if (data != null && "INSERT".equals(data.optString("type", ""))) {
+                if (data != null) {
+                    String type = data.optString("type", "");
                     JSONObject record = data.optJSONObject("record");
                     if (record != null) {
-                        MessageItem item = parseMessage(record);
-                        mainHandler.post(() -> callback.onNewMessage(item));
+                        if ("INSERT".equals(type)) {
+                            MessageItem item = parseMessage(record);
+                            mainHandler.post(() -> callback.onNewMessage(item));
+                        } else if ("UPDATE".equals(type)) {
+                            String msgId = record.optString("id", "");
+                            String newStatus = record.optString("status", "");
+                            if (!msgId.isEmpty() && !newStatus.isEmpty()) {
+                                mainHandler.post(() -> callback.onMessageStatusUpdated(msgId, newStatus));
+                            }
+                        }
                     }
                 }
             } else if ("broadcast".equals(event)) {
@@ -484,15 +765,41 @@ public class MessageRepository {
         mainHandler.post(() -> callback.onPeerPresenceChanged(finalPeerOnline));
     }
 
-    private MessageItem parseMessage(JSONObject obj) {
-        return new MessageItem(
-                obj.optString("id", ""),
-                obj.optString("conversation_id", ""),
-                obj.optString("sender_id", ""),
-                obj.optString("content", ""),
-                obj.optString("created_at", "")
+
+    private MessageItem parseMessage(JSONObject obj) throws Exception {
+
+        String deliveredAt = obj.isNull("delivered_at")
+                ? null
+                : obj.getString("delivered_at");
+
+        String readAt = obj.isNull("read_at")
+                ? null
+                : obj.getString("read_at");
+
+        String messageType = obj.isNull("message_type")
+                ? "text"
+                : obj.getString("message_type");
+
+        String status = obj.isNull("status")
+                ? MessageItem.STATUS_SENT
+                : obj.getString("status");
+
+        MessageItem mensaje = new MessageItem(
+                obj.getString("id"),
+                obj.getString("conversation_id"),
+                obj.isNull("sender_id") ? null : obj.getString("sender_id"),
+                obj.getString("content"),
+                messageType,
+                obj.getString("created_at"),
+                deliveredAt,
+                readAt
         );
+
+        mensaje.setStatus(status);
+
+        return mensaje;
     }
+
 
     private void postErrorFetch(FetchMessagesCallback callback, String message) {
         mainHandler.post(() -> callback.onError(message));

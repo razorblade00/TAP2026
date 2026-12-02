@@ -26,7 +26,12 @@ import org.json.JSONObject;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.text.SimpleDateFormat;
+import java.util.Calendar;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
+import java.util.TimeZone;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -60,12 +65,14 @@ public class ChatActivity extends AppCompatActivity {
     private String conversationId = "";
     private String otherUserName = "Chat";
     private String otherUserAvatar = "";
+    private String otherUserLastSeenIso = "";
 
     private boolean enviando = false;
     private boolean estaEscribiendoLocal = false;
     private boolean peerTyping = false;
     private boolean peerOnline = false;
     private boolean historialCargado = false;
+    private boolean isActivityVisible = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -135,14 +142,28 @@ public class ChatActivity extends AppCompatActivity {
     @Override
     protected void onStart() {
         super.onStart();
+        isActivityVisible = true;
+
+        if (!accessToken.isEmpty()) {
+            messageRepository.updateMyLastSeen(accessToken);
+        }
+
         if (currentUserId != null && !currentUserId.isEmpty() && !conversationId.isEmpty()) {
             conectarTiempoReal();
+            cargarUltimaConexionContacto();
+            messageRepository.markMessagesAsRead(accessToken, conversationId, currentUserId);
         }
     }
 
     @Override
     protected void onStop() {
+        isActivityVisible = false;
         detenerEstadoEscrituraLocal();
+
+        if (!accessToken.isEmpty() && messageRepository != null) {
+            messageRepository.updateMyLastSeen(accessToken);
+        }
+
         if (messageRepository != null) {
             messageRepository.disconnectRealtime();
         }
@@ -244,6 +265,7 @@ public class ChatActivity extends AppCompatActivity {
                             messageAdapter = new MessageAdapter(currentUserId);
                             rvMensajes.setAdapter(messageAdapter);
                             cargarMensajes();
+                            cargarUltimaConexionContacto();
                             conectarTiempoReal();
                         });
                     }
@@ -273,6 +295,27 @@ public class ChatActivity extends AppCompatActivity {
                             if (agregado) {
                                 rvMensajes.scrollToPosition(messageAdapter.getItemCount() - 1);
                             }
+
+                            if (!message.isSentByMe(currentUserId)
+                                    && message.getId() != null
+                                    && !message.getId().isEmpty()) {
+                                String nuevoEstado = isActivityVisible
+                                        ? MessageItem.STATUS_READ
+                                        : MessageItem.STATUS_DELIVERED;
+                                messageRepository.markSingleMessageStatus(
+                                        accessToken,
+                                        message.getId(),
+                                        currentUserId,
+                                        nuevoEstado
+                                );
+                            }
+                        }
+                    }
+
+                    @Override
+                    public void onMessageStatusUpdated(String messageId, String newStatus) {
+                        if (messageAdapter != null) {
+                            messageAdapter.actualizarEstadoMensaje(messageId, newStatus);
                         }
                     }
 
@@ -287,6 +330,7 @@ public class ChatActivity extends AppCompatActivity {
                         peerOnline = isOnline;
                         if (!isOnline) {
                             peerTyping = false;
+                            cargarUltimaConexionContacto();
                         }
                         actualizarTextoEstadoContacto();
                     }
@@ -299,13 +343,97 @@ public class ChatActivity extends AppCompatActivity {
         );
     }
 
+    private void cargarUltimaConexionContacto() {
+        if (messageRepository == null || currentUserId == null || conversationId.isEmpty()) {
+            return;
+        }
+
+        messageRepository.fetchOtherUserLastSeen(
+                accessToken,
+                conversationId,
+                currentUserId,
+                new MessageRepository.LastSeenCallback() {
+                    @Override
+                    public void onSuccess(String lastSeenIso) {
+                        otherUserLastSeenIso = lastSeenIso != null ? lastSeenIso : "";
+                        actualizarTextoEstadoContacto();
+                    }
+
+                    @Override
+                    public void onError(String errorMessage) {
+                        // Si falla, conserva el estado actual sin interrumpir el chat
+                    }
+                }
+        );
+    }
+
     private void actualizarTextoEstadoContacto() {
         if (peerTyping) {
             tvEstadoChat.setText("Escribiendo...");
         } else if (peerOnline) {
             tvEstadoChat.setText("En línea");
         } else if (historialCargado) {
-            tvEstadoChat.setText("Desconectado");
+            String textoUltimaVez = formatearUltimaConexion(otherUserLastSeenIso);
+            tvEstadoChat.setText(textoUltimaVez);
+        }
+    }
+
+    private String formatearUltimaConexion(String isoDate) {
+        if (isoDate == null || isoDate.trim().isEmpty()) {
+            return "Desconectado";
+        }
+
+        String[] patrones = {
+                "yyyy-MM-dd'T'HH:mm:ss.SSSSSSXXX",
+                "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
+                "yyyy-MM-dd'T'HH:mm:ssXXX",
+                "yyyy-MM-dd'T'HH:mm:ss.SSSSSS'Z'",
+                "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+                "yyyy-MM-dd'T'HH:mm:ss'Z'"
+        };
+
+        Date fecha = null;
+        for (String patron : patrones) {
+            try {
+                SimpleDateFormat parser = new SimpleDateFormat(patron, Locale.US);
+                if (patron.endsWith("'Z'")) {
+                    parser.setTimeZone(TimeZone.getTimeZone("UTC"));
+                }
+                fecha = parser.parse(isoDate.trim());
+                if (fecha != null) {
+                    break;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        if (fecha == null) {
+            return "Desconectado";
+        }
+
+        Calendar calFecha = Calendar.getInstance();
+        calFecha.setTime(fecha);
+
+        Calendar calHoy = Calendar.getInstance();
+        Calendar calAyer = Calendar.getInstance();
+        calAyer.add(Calendar.DAY_OF_YEAR, -1);
+
+        SimpleDateFormat formatoHora = new SimpleDateFormat("HH:mm", Locale.getDefault());
+        String horaStr = formatoHora.format(fecha);
+
+        boolean esHoy = calFecha.get(Calendar.YEAR) == calHoy.get(Calendar.YEAR)
+                && calFecha.get(Calendar.DAY_OF_YEAR) == calHoy.get(Calendar.DAY_OF_YEAR);
+
+        boolean esAyer = calFecha.get(Calendar.YEAR) == calAyer.get(Calendar.YEAR)
+                && calFecha.get(Calendar.DAY_OF_YEAR) == calAyer.get(Calendar.DAY_OF_YEAR);
+
+        if (esHoy) {
+            return "Últ. vez hoy a las " + horaStr;
+        } else if (esAyer) {
+            return "Últ. vez ayer a las " + horaStr;
+        } else {
+            SimpleDateFormat formatoFecha = new SimpleDateFormat("dd/MM/yyyy", Locale.getDefault());
+            return "Últ. vez " + formatoFecha.format(fecha) + " " + horaStr;
         }
     }
 
@@ -327,6 +455,7 @@ public class ChatActivity extends AppCompatActivity {
                         if (!messages.isEmpty()) {
                             rvMensajes.scrollToPosition(messageAdapter.getItemCount() - 1);
                         }
+                        messageRepository.markMessagesAsRead(accessToken, conversationId, currentUserId);
                         actualizarTextoEstadoContacto();
                     }
 
