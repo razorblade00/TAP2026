@@ -12,6 +12,7 @@ import android.os.Build;
 import androidx.core.app.ActivityCompat;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
+import androidx.core.app.TaskStackBuilder;
 
 public class NotificationHelper {
 
@@ -53,24 +54,41 @@ public class NotificationHelper {
             }
         }
 
-        Intent intent;
-        if (conversationId != null && !conversationId.trim().isEmpty()) {
-            intent = new Intent(context, ChatActivity.class);
-            intent.putExtra(ChatActivity.EXTRA_CONVERSATION_ID, conversationId);
-            intent.putExtra(ChatActivity.EXTRA_OTHER_USER_NAME, senderName != null ? senderName : titulo);
-            intent.putExtra(ChatActivity.EXTRA_OTHER_USER_AVATAR, senderAvatar != null ? senderAvatar : "");
-        } else {
-            intent = new Intent(context, HomeActivity.class);
-        }
-        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        boolean tieneConversacion = conversationId != null && !conversationId.trim().isEmpty();
+        int notificationId = tieneConversacion
+                ? conversationId.hashCode()
+                : (int) (System.currentTimeMillis() & 0xfffffff);
 
-        int requestCode = (int) (System.currentTimeMillis() & 0xfffffff);
-        PendingIntent pendingIntent = PendingIntent.getActivity(
-                context,
-                requestCode,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-        );
+        PendingIntent pendingIntent;
+
+        if (tieneConversacion) {
+            Intent homeIntent = new Intent(context, HomeActivity.class);
+            homeIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+
+            Intent chatIntent = new Intent(context, ChatActivity.class);
+            chatIntent.putExtra(ChatActivity.EXTRA_CONVERSATION_ID, conversationId);
+            chatIntent.putExtra(ChatActivity.EXTRA_OTHER_USER_NAME, senderName != null ? senderName : titulo);
+            chatIntent.putExtra(ChatActivity.EXTRA_OTHER_USER_AVATAR, senderAvatar != null ? senderAvatar : "");
+
+            TaskStackBuilder stackBuilder = TaskStackBuilder.create(context);
+            stackBuilder.addNextIntent(homeIntent);
+            stackBuilder.addNextIntent(chatIntent);
+
+            pendingIntent = stackBuilder.getPendingIntent(
+                    notificationId,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
+        } else {
+            Intent homeIntent = new Intent(context, HomeActivity.class);
+            homeIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+
+            pendingIntent = PendingIntent.getActivity(
+                    context,
+                    notificationId,
+                    homeIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
+        }
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID_MENSAJES)
                 .setSmallIcon(android.R.drawable.ic_dialog_email)
@@ -78,9 +96,10 @@ public class NotificationHelper {
                 .setContentText(cuerpo != null ? cuerpo : "")
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(cuerpo))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                 .setAutoCancel(true)
                 .setContentIntent(pendingIntent);
 
-        NotificationManagerCompat.from(context).notify(requestCode, builder.build());
+        NotificationManagerCompat.from(context).notify(notificationId, builder.build());
     }
 }

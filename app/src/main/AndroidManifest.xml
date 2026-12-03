@@ -3,9 +3,9 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Permisos necesarios -->
-    <uses-permission android:name="android.permission.INTERNET"/>
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:allowBackup="true"
@@ -17,47 +17,57 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Fakesapp">
 
+        <!-- Canal e ícono por defecto para notificaciones push en segundo plano -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="fakesapp_mensajes_chat" />
+
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@android:drawable/ic_dialog_email" />
+
         <!-- Servicio de Firebase Cloud Messaging -->
         <service
             android:name=".FakesappFirebaseMessagingService"
             android:exported="false">
             <intent-filter>
-                <action android:name="com.google.firebase.MESSAGING_EVENT"/>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
 
         <activity
             android:name=".ConversacionesActivity"
-            android:exported="false"/>
+            android:exported="false" />
 
         <activity
             android:name=".DirectorioActivity"
-            android:exported="false"/>
+            android:exported="false" />
 
         <activity
             android:name=".EditarPerfilActivity"
-            android:exported="false"/>
+            android:exported="false" />
 
         <activity
             android:name=".RecuperarContrasenaActivity"
-            android:exported="false"/>
+            android:exported="false" />
 
         <activity
             android:name=".ChatActivity"
             android:exported="false"
-            android:windowSoftInputMode="adjustResize"/>
+            android:parentActivityName=".HomeActivity"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".ActualizarContrasenaActivity"
-            android:exported="false"/>
+            android:exported="false" />
 
         <activity
             android:name=".HomeActivity"
-            android:exported="false"/>
+            android:exported="false" />
 
         <activity
             android:name=".RegistroActivity"
-            android:exported="false"/>
+            android:exported="false" />
 
         <activity
             android:name=".MainActivity"
@@ -66,19 +76,19 @@
 
             <!-- Inicio normal de la aplicación -->
             <intent-filter>
-                <action android:name="android.intent.action.MAIN"/>
-                <category android:name="android.intent.category.LAUNCHER"/>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
             <!-- Recepción de enlaces de autenticación (Deep Link Supabase) -->
             <intent-filter>
-                <action android:name="android.intent.action.VIEW"/>
-                <category android:name="android.intent.category.DEFAULT"/>
-                <category android:name="android.intent.category.BROWSABLE"/>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
 
                 <data
                     android:scheme="com.example.fakesapp"
-                    android:host="auth-callback"/>
+                    android:host="auth-callback" />
             </intent-filter>
 
         </activity>

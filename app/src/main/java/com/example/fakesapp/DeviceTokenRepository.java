@@ -2,6 +2,8 @@ package com.example.fakesapp;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Build;
+import android.util.Log;
 
 import org.json.JSONObject;
 
@@ -23,6 +25,7 @@ import okhttp3.Response;
 
 public class DeviceTokenRepository {
 
+    private static final String TAG = "DeviceTokenRepo";
     private static final String PREFS_FCM = "fakesapp_fcm_prefs";
     private static final String KEY_FCM_TOKEN = "fcm_token";
 
@@ -56,6 +59,15 @@ public class DeviceTokenRepository {
         return prefs.getString(KEY_FCM_TOKEN, "");
     }
 
+    public static void limpiarTokenLocal(Context context) {
+        if (context == null) {
+            return;
+        }
+        SharedPreferences prefs = context.getApplicationContext()
+                .getSharedPreferences(PREFS_FCM, Context.MODE_PRIVATE);
+        prefs.edit().remove(KEY_FCM_TOKEN).apply();
+    }
+
     public void registrarTokenEnSupabase(
             String accessToken,
             String userId,
@@ -77,6 +89,8 @@ public class DeviceTokenRepository {
                 payload.put("user_id", userId.trim());
                 payload.put("fcm_token", fcmToken.trim());
                 payload.put("platform", "android");
+                payload.put("device_name", Build.MANUFACTURER + " " + Build.MODEL);
+                payload.put("is_active", true);
                 payload.put("updated_at", nowIso);
 
                 RequestBody body = RequestBody.create(payload.toString(), JSON);
@@ -93,6 +107,45 @@ public class DeviceTokenRepository {
                 httpClient.newCall(request).enqueue(new Callback() {
                     @Override
                     public void onFailure(Call call, IOException e) {
+                        Log.e(TAG, "Error de red registrando token FCM", e);
+                    }
+
+                    @Override
+                    public void onResponse(Call call, Response response) {
+                        try {
+                            if (!response.isSuccessful()) {
+                                Log.w(TAG, "Supabase rechazó token FCM. HTTP: " + response.code());
+                            }
+                        } finally {
+                            response.close();
+                        }
+                    }
+                });
+            } catch (Exception e) {
+                Log.e(TAG, "Excepción preparando registro de token FCM", e);
+            }
+        });
+    }
+
+    public void eliminarTokenEnSupabase(String accessToken, String fcmToken) {
+        if (accessToken == null || accessToken.trim().isEmpty()
+                || fcmToken == null || fcmToken.trim().isEmpty()) {
+            return;
+        }
+
+        executorService.execute(() -> {
+            try {
+                Request request = new Request.Builder()
+                        .url(SUPABASE_URL + "/rest/v1/devices?fcm_token=eq." + fcmToken.trim())
+                        .addHeader("apikey", SUPABASE_ANON_KEY)
+                        .addHeader("Authorization", "Bearer " + accessToken)
+                        .delete()
+                        .build();
+
+                httpClient.newCall(request).enqueue(new Callback() {
+                    @Override
+                    public void onFailure(Call call, IOException e) {
+                        Log.e(TAG, "Error eliminando token FCM al cerrar sesión", e);
                     }
 
                     @Override
@@ -100,7 +153,8 @@ public class DeviceTokenRepository {
                         response.close();
                     }
                 });
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                Log.e(TAG, "Excepción eliminando token FCM", e);
             }
         });
     }

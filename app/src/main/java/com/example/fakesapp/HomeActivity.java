@@ -1,13 +1,17 @@
 package com.example.fakesapp;
 
+import android.Manifest;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.util.Log;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.ImageView;
@@ -15,7 +19,10 @@ import android.widget.PopupMenu;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -56,6 +63,18 @@ public class HomeActivity extends AppCompatActivity {
 
     private final ExecutorService avatarExecutor = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
+
+    private final ActivityResultLauncher<String> requestNotificationPermissionLauncher =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), isGranted -> {
+                if (!isGranted) {
+                    Toast.makeText(
+                            this,
+                            "Activa las notificaciones para recibir alertas de nuevos mensajes",
+                            Toast.LENGTH_SHORT
+                    ).show();
+                }
+            });
+
     private Runnable busquedaPendiente;
     private int numeroSolicitud = 0;
 
@@ -79,7 +98,7 @@ public class HomeActivity extends AppCompatActivity {
         // 2. Respetar barra de estado superior
         configurarInsetsBarraSuperior();
 
-        // 3. Validar sesión local
+        // 3. Validar sesión local antes de pedir permisos o cargar datos
         JSONObject sesion = SessionManager.obtenerSesion(this);
 
         if (sesion == null) {
@@ -94,9 +113,12 @@ public class HomeActivity extends AppCompatActivity {
             return;
         }
 
+        // 4. Solicitar permiso de notificaciones en Android 13+
+        verificarPermisoNotificaciones();
+
         conversationRepository = new ConversationRepository();
 
-        // 4. Configurar RecyclerViews
+        // 5. Configurar RecyclerViews
         rvConversaciones.setLayoutManager(new LinearLayoutManager(this));
         rvResultadosBusqueda.setLayoutManager(new LinearLayoutManager(this));
 
@@ -107,10 +129,10 @@ public class HomeActivity extends AppCompatActivity {
 
         rvResultadosBusqueda.setAdapter(busquedaContactoAdapter);
 
-        // 5. Menú desplegable en foto de perfil propia
+        // 6. Menú desplegable en foto de perfil propia
         ivPerfilPropio.setOnClickListener(this::mostrarMenuPerfil);
 
-        // 6. Botón flotante hacia el directorio completo
+        // 7. Botón flotante hacia el directorio completo
         fabDirectorio.setOnClickListener(v -> {
             Intent intent = new Intent(
                     HomeActivity.this,
@@ -119,11 +141,20 @@ public class HomeActivity extends AppCompatActivity {
             startActivity(intent);
         });
 
-        // 7. Configurar buscador superior
+        // 8. Configurar buscador superior
         configurarBuscador();
 
-        // 8. Identificar usuario y cargar perfil + conversaciones
+        // 9. Identificar usuario y cargar perfil + conversaciones
         inicializarUsuario();
+    }
+
+    private void verificarPermisoNotificaciones() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                requestNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
+            }
+        }
     }
 
     private void configurarInsetsBarraSuperior() {
@@ -141,7 +172,6 @@ public class HomeActivity extends AppCompatActivity {
         );
 
         ViewCompat.setOnApplyWindowInsetsListener(barraSuperiorHome, (v, insets) -> {
-
             Insets systemBars = insets.getInsets(
                     WindowInsetsCompat.Type.systemBars()
             );
@@ -161,7 +191,6 @@ public class HomeActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
 
-        // Marcar mensajes pendientes como entregados
         marcarPendientesComoEntregados();
 
         if (currentUserId != null && !accessToken.isEmpty()) {
@@ -178,48 +207,31 @@ public class HomeActivity extends AppCompatActivity {
     // =========================================
 
     private void marcarPendientesComoEntregados() {
-
         if (accessToken == null || accessToken.isEmpty()) {
             return;
         }
 
         new Thread(() -> {
-
             try {
-
                 RequestBody empty = RequestBody.create(
                         "{}",
                         MediaType.get("application/json; charset=utf-8")
                 );
 
                 Request request = new Request.Builder()
-                        .url(
-                                BuildConfig.SUPABASE_URL
-                                        + "/rest/v1/rpc/mark_all_pending_delivered"
-                        )
+                        .url(BuildConfig.SUPABASE_URL + "/rest/v1/rpc/mark_all_pending_delivered")
                         .post(empty)
-                        .addHeader(
-                                "apikey",
-                                BuildConfig.SUPABASE_PUBLISHABLE_KEY
-                        )
-                        .addHeader(
-                                "Authorization",
-                                "Bearer " + accessToken
-                        )
-                        .addHeader(
-                                "Content-Type",
-                                "application/json"
-                        )
+                        .addHeader("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
+                        .addHeader("Authorization", "Bearer " + accessToken)
+                        .addHeader("Content-Type", "application/json")
                         .build();
 
                 new OkHttpClient()
                         .newCall(request)
                         .execute()
                         .close();
-
             } catch (Exception ignored) {
             }
-
         }).start();
     }
 
@@ -230,11 +242,9 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     private void actualizarUltimaConexionUsuario() {
-
         JSONObject sesion = SessionManager.obtenerSesion(this);
 
         if (sesion != null) {
-
             String token = sesion.optString("access_token", "");
 
             if (!token.isEmpty()) {
@@ -248,7 +258,6 @@ public class HomeActivity extends AppCompatActivity {
     // =========================================
 
     void inicializarUsuario() {
-
         tvEstadoHome.setText("Cargando conversaciones...");
 
         SupabaseProfileService.obtenerUsuarioActual(
@@ -257,16 +266,11 @@ public class HomeActivity extends AppCompatActivity {
 
                     @Override
                     public void onSuccess(String id) {
-
                         runOnUiThread(() -> {
-
                             currentUserId = id;
 
-                            // Configurar notificaciones push y registrar token
-                            inicializarNotificacionesPush(
-                                    accessToken,
-                                    currentUserId
-                            );
+                            // Configurar canal de notificaciones y registrar token FCM
+                            inicializarNotificacionesPush(accessToken, currentUserId);
 
                             conversacionAdapter = new ConversationAdapter(
                                     currentUserId,
@@ -286,11 +290,8 @@ public class HomeActivity extends AppCompatActivity {
 
                     @Override
                     public void onError(String error) {
-
                         runOnUiThread(() ->
-                                tvEstadoHome.setText(
-                                        "Error de sesión: " + error
-                                )
+                                tvEstadoHome.setText("Error de sesión: " + error)
                         );
                     }
                 }
@@ -301,55 +302,21 @@ public class HomeActivity extends AppCompatActivity {
     // CONFIGURAR NOTIFICACIONES Y TOKEN FCM
     // =========================================
 
-    private void inicializarNotificacionesPush(
-            String accessToken,
-            String userId
-    ) {
-
+    private void inicializarNotificacionesPush(String accessToken, String userId) {
         NotificationHelper.crearCanalNotificaciones(this);
 
-        // Pedir permiso en Android 13 (API 33) o superior
-        if (android.os.Build.VERSION.SDK_INT
-                >= android.os.Build.VERSION_CODES.TIRAMISU) {
-
-            if (androidx.core.content.ContextCompat.checkSelfPermission(
-                    this,
-                    android.Manifest.permission.POST_NOTIFICATIONS
-            ) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-
-                androidx.core.app.ActivityCompat.requestPermissions(
-                        this,
-                        new String[]{
-                                android.Manifest.permission.POST_NOTIFICATIONS
-                        },
-                        1001
-                );
-            }
-        }
-
-        // Obtener token actual de Firebase
         FirebaseMessaging.getInstance()
                 .getToken()
                 .addOnCompleteListener(task -> {
-
                     if (!task.isSuccessful() || task.getResult() == null) {
                         return;
                     }
 
                     String fcmToken = task.getResult();
+                    Log.d("FCM_TOKEN", "Token del dispositivo: " + fcmToken);
 
-                    android.util.Log.d(
-                            "FCM_TOKEN",
-                            "Token del dispositivo: " + fcmToken
-                    );
+                    DeviceTokenRepository.guardarTokenLocal(this, fcmToken);
 
-                    // Guardar token localmente
-                    DeviceTokenRepository.guardarTokenLocal(
-                            this,
-                            fcmToken
-                    );
-
-                    // Registrar token en Supabase
                     new DeviceTokenRepository().registrarTokenEnSupabase(
                             accessToken,
                             userId,
@@ -363,7 +330,6 @@ public class HomeActivity extends AppCompatActivity {
     // =========================================
 
     private void cargarPerfilPropio() {
-
         if (currentUserId == null) {
             return;
         }
@@ -375,11 +341,9 @@ public class HomeActivity extends AppCompatActivity {
 
                     @Override
                     public void onSuccess(String nombre, String avatarUrl) {
-
                         if (avatarUrl != null && !avatarUrl.trim().isEmpty()) {
                             cargarFotografiaPerfil(avatarUrl);
                         } else {
-
                             runOnUiThread(() ->
                                     ivPerfilPropio.setImageResource(
                                             android.R.drawable.ic_menu_camera
@@ -397,39 +361,30 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     private void cargarFotografiaPerfil(String urlString) {
-
         avatarExecutor.execute(() -> {
-
             HttpURLConnection conexion = null;
 
             try {
-
                 URL direccion = new URL(urlString);
-
                 conexion = (HttpURLConnection) direccion.openConnection();
                 conexion.setConnectTimeout(10000);
                 conexion.setReadTimeout(10000);
                 conexion.setRequestMethod("GET");
 
                 try (InputStream entrada = conexion.getInputStream()) {
-
                     Bitmap bitmap = BitmapFactory.decodeStream(entrada);
 
                     if (bitmap != null) {
-
                         runOnUiThread(() -> {
-
                             if (!isFinishing() && !isDestroyed()) {
                                 ivPerfilPropio.setImageBitmap(bitmap);
                             }
                         });
                     }
                 }
-
             } catch (Exception ignored) {
                 // Mantiene el ícono por defecto si falla la descarga
             } finally {
-
                 if (conexion != null) {
                     conexion.disconnect();
                 }
@@ -442,31 +397,18 @@ public class HomeActivity extends AppCompatActivity {
     // =========================================
 
     private void mostrarMenuPerfil(View anchor) {
-
         PopupMenu popup = new PopupMenu(this, anchor);
-
         popup.getMenu().add(0, 1, 0, "Editar perfil");
         popup.getMenu().add(0, 2, 1, "Cerrar sesión");
 
         popup.setOnMenuItemClickListener(item -> {
-
             if (item.getItemId() == 1) {
-
-                startActivity(
-                        new Intent(
-                                HomeActivity.this,
-                                EditarPerfilActivity.class
-                        )
-                );
-
+                startActivity(new Intent(HomeActivity.this, EditarPerfilActivity.class));
                 return true;
-
             } else if (item.getItemId() == 2) {
-
                 cerrarSesion();
                 return true;
             }
-
             return false;
         });
 
@@ -478,30 +420,17 @@ public class HomeActivity extends AppCompatActivity {
     // =========================================
 
     private void configurarBuscador() {
-
         etBuscarEnHome.addTextChangedListener(new TextWatcher() {
-
             @Override
-            public void beforeTextChanged(
-                    CharSequence s,
-                    int start,
-                    int count,
-                    int after
-            ) {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
             }
 
             @Override
-            public void onTextChanged(
-                    CharSequence s,
-                    int start,
-                    int before,
-                    int count
-            ) {
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
             }
 
             @Override
             public void afterTextChanged(Editable s) {
-
                 if (busquedaPendiente != null) {
                     handler.removeCallbacks(busquedaPendiente);
                 }
@@ -509,30 +438,24 @@ public class HomeActivity extends AppCompatActivity {
                 String termino = s.toString().trim();
 
                 if (termino.isEmpty()) {
-
                     rvResultadosBusqueda.setVisibility(View.GONE);
                     rvConversaciones.setVisibility(View.VISIBLE);
-
                     tvEstadoHome.setText("Chats recientes");
-
                     cargarConversaciones();
                     return;
                 }
 
                 rvConversaciones.setVisibility(View.GONE);
                 rvResultadosBusqueda.setVisibility(View.VISIBLE);
-
                 tvEstadoHome.setText("Buscando contactos...");
 
                 busquedaPendiente = () -> buscarContactos(termino);
-
                 handler.postDelayed(busquedaPendiente, 350);
             }
         });
     }
 
     private void buscarContactos(String termino) {
-
         if (currentUserId == null) {
             return;
         }
@@ -547,9 +470,7 @@ public class HomeActivity extends AppCompatActivity {
 
                     @Override
                     public void onSuccess(ArrayList<Usuario> usuarios) {
-
                         runOnUiThread(() -> {
-
                             if (solicitudActual != numeroSolicitud
                                     || isFinishing()
                                     || isDestroyed()) {
@@ -559,17 +480,12 @@ public class HomeActivity extends AppCompatActivity {
                             busquedaContactoAdapter.actualizarLista(usuarios);
 
                             if (usuarios.isEmpty()) {
-
                                 tvEstadoHome.setText(
-                                        "No se encontraron contactos con \""
-                                                + termino + "\""
+                                        "No se encontraron contactos con \"" + termino + "\""
                                 );
-
                             } else {
-
                                 tvEstadoHome.setText(
-                                        "Contactos (" + usuarios.size()
-                                                + ") — Toca para chatear"
+                                        "Contactos (" + usuarios.size() + ") — Toca para chatear"
                                 );
                             }
                         });
@@ -577,18 +493,14 @@ public class HomeActivity extends AppCompatActivity {
 
                     @Override
                     public void onError(String error) {
-
                         runOnUiThread(() -> {
-
                             if (solicitudActual != numeroSolicitud
                                     || isFinishing()
                                     || isDestroyed()) {
                                 return;
                             }
 
-                            tvEstadoHome.setText(
-                                    "Error al buscar: " + error
-                            );
+                            tvEstadoHome.setText("Error al buscar: " + error);
                         });
                     }
                 }
@@ -596,24 +508,12 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     private void iniciarConversacionConContacto(Usuario contacto) {
-
-        if (contacto == null
-                || contacto.getId() == null
-                || contacto.getId().isEmpty()) {
-
-            Toast.makeText(
-                    this,
-                    "Contacto inválido.",
-                    Toast.LENGTH_SHORT
-            ).show();
-
+        if (contacto == null || contacto.getId() == null || contacto.getId().isEmpty()) {
+            Toast.makeText(this, "Contacto inválido.", Toast.LENGTH_SHORT).show();
             return;
         }
 
-        tvEstadoHome.setText(
-                "Preparando conversación con "
-                        + contacto.getDisplayName() + "..."
-        );
+        tvEstadoHome.setText("Preparando conversación con " + contacto.getDisplayName() + "...");
 
         conversationRepository.getOrCreateDirectConversation(
                 accessToken,
@@ -622,9 +522,7 @@ public class HomeActivity extends AppCompatActivity {
 
                     @Override
                     public void onSuccess(String conversationId) {
-
                         etBuscarEnHome.setText("");
-
                         abrirChat(
                                 conversationId,
                                 contacto.getDisplayName(),
@@ -634,16 +532,8 @@ public class HomeActivity extends AppCompatActivity {
 
                     @Override
                     public void onError(String errorMessage) {
-
-                        tvEstadoHome.setText(
-                                "Error al crear conversación: " + errorMessage
-                        );
-
-                        Toast.makeText(
-                                HomeActivity.this,
-                                errorMessage,
-                                Toast.LENGTH_LONG
-                        ).show();
+                        tvEstadoHome.setText("Error al crear conversación: " + errorMessage);
+                        Toast.makeText(HomeActivity.this, errorMessage, Toast.LENGTH_LONG).show();
                     }
                 }
         );
@@ -654,7 +544,6 @@ public class HomeActivity extends AppCompatActivity {
     // =========================================
 
     private void cargarConversaciones() {
-
         if (conversacionAdapter == null) {
             return;
         }
@@ -665,18 +554,13 @@ public class HomeActivity extends AppCompatActivity {
 
                     @Override
                     public void onSuccess(List<ConversationItem> conversaciones) {
-
                         conversacionAdapter.actualizarLista(conversaciones);
 
                         if (conversaciones.isEmpty()) {
-
                             tvEstadoHome.setText(
-                                    "Aún no tienes chats. Busca un contacto arriba "
-                                            + "o abre el directorio."
+                                    "Aún no tienes chats. Busca un contacto arriba o abre el directorio."
                             );
-
                         } else {
-
                             tvEstadoHome.setText(
                                     "Chats recientes (" + conversaciones.size() + ")"
                             );
@@ -685,10 +569,7 @@ public class HomeActivity extends AppCompatActivity {
 
                     @Override
                     public void onError(String errorMessage) {
-
-                        tvEstadoHome.setText(
-                                "Error al cargar chats: " + errorMessage
-                        );
+                        tvEstadoHome.setText("Error al cargar chats: " + errorMessage);
                     }
                 }
         );
@@ -699,38 +580,15 @@ public class HomeActivity extends AppCompatActivity {
             String otherUserName,
             String otherUserAvatar
     ) {
-
         if (conversationId == null || conversationId.trim().isEmpty()) {
-
-            Toast.makeText(
-                    this,
-                    "No se pudo abrir la conversación.",
-                    Toast.LENGTH_SHORT
-            ).show();
-
+            Toast.makeText(this, "No se pudo abrir la conversación.", Toast.LENGTH_SHORT).show();
             return;
         }
 
-        Intent intent = new Intent(
-                HomeActivity.this,
-                ChatActivity.class
-        );
-
-        intent.putExtra(
-                ChatActivity.EXTRA_CONVERSATION_ID,
-                conversationId
-        );
-
-        intent.putExtra(
-                ChatActivity.EXTRA_OTHER_USER_NAME,
-                otherUserName
-        );
-
-        intent.putExtra(
-                ChatActivity.EXTRA_OTHER_USER_AVATAR,
-                otherUserAvatar
-        );
-
+        Intent intent = new Intent(HomeActivity.this, ChatActivity.class);
+        intent.putExtra(ChatActivity.EXTRA_CONVERSATION_ID, conversationId);
+        intent.putExtra(ChatActivity.EXTRA_OTHER_USER_NAME, otherUserName);
+        intent.putExtra(ChatActivity.EXTRA_OTHER_USER_AVATAR, otherUserAvatar);
         startActivity(intent);
     }
 
@@ -739,49 +597,32 @@ public class HomeActivity extends AppCompatActivity {
     // =========================================
 
     private void cerrarSesion() {
-
         JSONObject sesion = SessionManager.obtenerSesion(this);
-
         String tokenRevocacion = accessToken;
 
-        if (sesion != null
-                && !sesion.optString("access_token", "").isEmpty()) {
-
-            tokenRevocacion = sesion.optString(
-                    "access_token",
-                    ""
-            );
+        if (sesion != null && !sesion.optString("access_token", "").isEmpty()) {
+            tokenRevocacion = sesion.optString("access_token", "");
         }
 
         SessionManager.borrarSesion(this);
-
         regresarLogin();
 
-        Toast.makeText(
-                this,
-                "Sesión cerrada en este dispositivo.",
-                Toast.LENGTH_SHORT
-        ).show();
+        Toast.makeText(this, "Sesión cerrada en este dispositivo.", Toast.LENGTH_SHORT).show();
 
         if (!tokenRevocacion.isEmpty()) {
-
             SupabaseAuthService.cerrarSesion(
                     tokenRevocacion,
                     new SupabaseAuthService.AuthCallback() {
 
                         @Override
                         public void onSuccess(JSONObject response) {
-                            // Supabase confirmó el cierre de sesión.
                         }
 
                         @Override
                         public void onError(String message) {
-
                             runOnUiThread(() -> Toast.makeText(
                                     HomeActivity.this,
-                                    "La sesión se cerró localmente, "
-                                            + "pero no se pudo confirmar "
-                                            + "la revocación en Supabase.",
+                                    "La sesión se cerró localmente, pero no se pudo confirmar la revocación en Supabase.",
                                     Toast.LENGTH_LONG
                             ).show());
                         }
@@ -791,30 +632,18 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     private void regresarLogin() {
-
-        Intent intent = new Intent(
-                HomeActivity.this,
-                MainActivity.class
-        );
-
-        intent.setFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK
-                        | Intent.FLAG_ACTIVITY_CLEAR_TASK
-        );
-
+        Intent intent = new Intent(HomeActivity.this, MainActivity.class);
+        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         startActivity(intent);
         finish();
     }
 
     @Override
     protected void onDestroy() {
-
         if (busquedaPendiente != null) {
             handler.removeCallbacks(busquedaPendiente);
         }
-
         avatarExecutor.shutdownNow();
-
         super.onDestroy();
     }
 }

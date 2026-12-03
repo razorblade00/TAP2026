@@ -40,6 +40,7 @@ public class ChatActivity extends AppCompatActivity {
     public static final String EXTRA_CONVERSATION_ID = "conversation_id";
     public static final String EXTRA_OTHER_USER_NAME = "other_user_name";
     public static final String EXTRA_OTHER_USER_AVATAR = "other_user_avatar";
+    public static String activeConversationId = "";
 
     private static final long TYPING_STOP_DELAY_MS = 1500L;
 
@@ -140,9 +141,61 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+
+        String nuevoConversationId = intent.getStringExtra(EXTRA_CONVERSATION_ID);
+        if (nuevoConversationId == null || nuevoConversationId.trim().isEmpty()) {
+            return;
+        }
+
+        // Si es la misma conversación que ya está abierta, no recargar todo
+        if (nuevoConversationId.equals(conversationId)) {
+            return;
+        }
+
+        // Desconectar el canal Realtime de la conversación anterior
+        detenerEstadoEscrituraLocal();
+        if (messageRepository != null) {
+            messageRepository.disconnectRealtime();
+        }
+
+        conversationId = nuevoConversationId;
+        activeConversationId = conversationId;
+        otherUserName = intent.getStringExtra(EXTRA_OTHER_USER_NAME);
+        if (otherUserName == null || otherUserName.trim().isEmpty()) {
+            otherUserName = "Chat";
+        }
+        otherUserAvatar = intent.getStringExtra(EXTRA_OTHER_USER_AVATAR);
+        if (otherUserAvatar == null) {
+            otherUserAvatar = "";
+        }
+
+        historialCargado = false;
+        peerTyping = false;
+        peerOnline = false;
+        otherUserLastSeenIso = "";
+
+        tvNombreContactoChat.setText(otherUserName);
+        ivAvatarContactoChat.setImageResource(android.R.drawable.sym_def_app_icon);
+        if (!otherUserAvatar.trim().isEmpty()) {
+            cargarAvatarContacto(otherUserAvatar);
+        }
+
+        if (currentUserId != null && !currentUserId.isEmpty()) {
+            cargarMensajes();
+            cargarUltimaConexionContacto();
+            conectarTiempoReal();
+        }
+    }
+
+    @Override
     protected void onStart() {
         super.onStart();
         isActivityVisible = true;
+
+        activeConversationId = conversationId != null ? conversationId : "";
 
         if (!accessToken.isEmpty()) {
             messageRepository.updateMyLastSeen(accessToken);
@@ -158,6 +211,9 @@ public class ChatActivity extends AppCompatActivity {
     @Override
     protected void onStop() {
         isActivityVisible = false;
+
+        activeConversationId = "";
+
         detenerEstadoEscrituraLocal();
 
         if (!accessToken.isEmpty() && messageRepository != null) {
