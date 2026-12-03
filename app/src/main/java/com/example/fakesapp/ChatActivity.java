@@ -307,7 +307,36 @@ public class ChatActivity extends AppCompatActivity {
             }
         }
     }
+    private void mostrarDialogoEliminarMensaje(MessageItem mensaje) {
+        if (mensaje == null || mensaje.getId() == null || mensaje.isDeleted()) {
+            return;
+        }
 
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Eliminar mensaje")
+                .setMessage("¿Deseas eliminar este mensaje para todos?")
+                .setPositiveButton("Eliminar para todos", (dialog, which) -> {
+                    messageRepository.deleteMessageForEveryone(
+                            accessToken,
+                            mensaje.getId(),
+                            new MessageRepository.DeleteMessageCallback() {
+                                @Override
+                                public void onSuccess() {
+                                    if (messageAdapter != null) {
+                                        messageAdapter.marcarMensajeComoEliminado(mensaje.getId());
+                                    }
+                                }
+
+                                @Override
+                                public void onError(String errorMessage) {
+                                    Toast.makeText(ChatActivity.this, errorMessage, Toast.LENGTH_LONG).show();
+                                }
+                            }
+                    );
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
     private void inicializarUsuarioYMensajes() {
         tvEstadoChat.setText("Conectando...");
 
@@ -319,6 +348,7 @@ public class ChatActivity extends AppCompatActivity {
                         runOnUiThread(() -> {
                             currentUserId = id;
                             messageAdapter = new MessageAdapter(currentUserId);
+                            messageAdapter.setOnMessageLongClickListener(ChatActivity.this::mostrarDialogoEliminarMensaje);
                             rvMensajes.setAdapter(messageAdapter);
                             cargarMensajes();
                             cargarUltimaConexionContacto();
@@ -394,6 +424,12 @@ public class ChatActivity extends AppCompatActivity {
                     @Override
                     public void onError(String errorMessage) {
                         // Mantiene la conversación funcional vía REST aunque falle el canal en vivo
+                    }
+                    @Override
+                    public void onMessageDeleted(String messageId) {
+                        if (messageAdapter != null) {
+                            messageAdapter.marcarMensajeComoEliminado(messageId);
+                        }
                     }
                 }
         );

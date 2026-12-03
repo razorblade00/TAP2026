@@ -5,6 +5,7 @@ public class MessageItem {
     public static final String STATUS_SENT = "sent";
     public static final String STATUS_DELIVERED = "delivered";
     public static final String STATUS_READ = "read";
+    public static final String TYPE_DELETED = "deleted";
 
     private String id;
     private String conversationId;
@@ -14,6 +15,7 @@ public class MessageItem {
     private String createdAt;
     private String deliveredAt;
     private String readAt;
+    private String deletedAt;
     private String status;
 
     public MessageItem() {
@@ -59,6 +61,17 @@ public class MessageItem {
         return currentUserId != null && currentUserId.equals(senderId);
     }
 
+    public boolean isDeleted() {
+        return TYPE_DELETED.equalsIgnoreCase(messageType)
+                || (deletedAt != null && !deletedAt.trim().isEmpty());
+    }
+
+    public void markAsDeleted() {
+        this.content = "";
+        this.messageType = TYPE_DELETED;
+        this.deletedAt = "deleted";
+    }
+
     public String getId() { return id; }
     public void setId(String id) { this.id = id; }
 
@@ -82,6 +95,9 @@ public class MessageItem {
 
     public String getReadAt() { return readAt; }
     public void setReadAt(String readAt) { this.readAt = readAt; }
+
+    public String getDeletedAt() { return deletedAt; }
+    public void setDeletedAt(String deletedAt) { this.deletedAt = deletedAt; }
 
     public String getStatus() { return status; }
 

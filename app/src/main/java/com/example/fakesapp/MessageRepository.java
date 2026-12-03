@@ -56,7 +56,10 @@ public class MessageRepository {
         void onSuccess(MessageItem sentMessage);
         void onError(String errorMessage);
     }
-
+    public interface DeleteMessageCallback {
+        void onSuccess();
+        void onError(String errorMessage);
+    }
     public interface LastSeenCallback {
         void onSuccess(String lastSeenIso);
         void onError(String errorMessage);
@@ -65,6 +68,7 @@ public class MessageRepository {
     public interface RealtimeChatCallback {
         void onNewMessage(MessageItem message);
         void onMessageStatusUpdated(String messageId, String newStatus);
+        void onMessageDeleted(String messageId);
         void onPeerTypingChanged(boolean isTyping);
         void onPeerPresenceChanged(boolean isOnline);
         void onError(String errorMessage);
@@ -96,7 +100,7 @@ public class MessageRepository {
         executorService.execute(() -> {
             HttpUrl url = HttpUrl.parse(SUPABASE_URL + "/rest/v1/messages")
                     .newBuilder()
-                    .addQueryParameter("select", "id,conversation_id,sender_id,content,message_type,created_at,status,delivered_at,read_at")
+                    .addQueryParameter("select", "id,conversation_id,sender_id,content,message_type,created_at,status,delivered_at,read_at,deleted_at")
                     .addQueryParameter("conversation_id", "eq." + conversationId)
                     .addQueryParameter("order", "created_at.asc")
                     .build();
@@ -215,7 +219,63 @@ public class MessageRepository {
             }
         });
     }
+    public void deleteMessageForEveryone(
+            String accessToken,
+            String messageId,
+            DeleteMessageCallback callback
+    ) {
+        if (accessToken == null || accessToken.trim().isEmpty()
+                || messageId == null || messageId.trim().isEmpty()) {
+            if (callback != null) {
+                mainHandler.post(() -> callback.onError("Parámetros inválidos para eliminar."));
+            }
+            return;
+        }
 
+        executorService.execute(() -> {
+            try {
+                JSONObject payload = new JSONObject();
+                payload.put("p_message_id", messageId.trim());
+
+                RequestBody body = RequestBody.create(payload.toString(), JSON);
+
+                Request request = new Request.Builder()
+                        .url(SUPABASE_URL + "/rest/v1/rpc/delete_message_for_everyone")
+                        .addHeader("apikey", SUPABASE_ANON_KEY)
+                        .addHeader("Authorization", "Bearer " + accessToken)
+                        .addHeader("Content-Type", "application/json")
+                        .post(body)
+                        .build();
+
+                httpClient.newCall(request).enqueue(new Callback() {
+                    @Override
+                    public void onFailure(Call call, IOException e) {
+                        if (callback != null) {
+                            mainHandler.post(() -> callback.onError("Error de red: " + e.getMessage()));
+                        }
+                    }
+
+                    @Override
+                    public void onResponse(Call call, Response response) throws IOException {
+                        String respBody = response.body() != null ? response.body().string() : "";
+                        if (response.isSuccessful()) {
+                            if (callback != null) {
+                                mainHandler.post(callback::onSuccess);
+                            }
+                        } else {
+                            if (callback != null) {
+                                mainHandler.post(() -> callback.onError("No se pudo eliminar (" + response.code() + "): " + respBody));
+                            }
+                        }
+                    }
+                });
+            } catch (Exception e) {
+                if (callback != null) {
+                    mainHandler.post(() -> callback.onError("Error: " + e.getMessage()));
+                }
+            }
+        });
+    }
     public void markMessagesAsRead(
             String accessToken,
             String conversationId,
@@ -695,9 +755,17 @@ public class MessageRepository {
                             mainHandler.post(() -> callback.onNewMessage(item));
                         } else if ("UPDATE".equals(type)) {
                             String msgId = record.optString("id", "");
-                            String newStatus = record.optString("status", "");
-                            if (!msgId.isEmpty() && !newStatus.isEmpty()) {
-                                mainHandler.post(() -> callback.onMessageStatusUpdated(msgId, newStatus));
+                            String msgType = record.optString("message_type", "");
+                            boolean isDeleted = MessageItem.TYPE_DELETED.equalsIgnoreCase(msgType)
+                                    || (!record.isNull("deleted_at") && !record.optString("deleted_at", "").isEmpty());
+
+                            if (!msgId.isEmpty() && isDeleted) {
+                                mainHandler.post(() -> callback.onMessageDeleted(msgId));
+                            } else {
+                                String newStatus = record.optString("status", "");
+                                if (!msgId.isEmpty() && !newStatus.isEmpty()) {
+                                    mainHandler.post(() -> callback.onMessageStatusUpdated(msgId, newStatus));
+                                }
                             }
                         }
                     }
@@ -768,6 +836,10 @@ public class MessageRepository {
 
     private MessageItem parseMessage(JSONObject obj) throws Exception {
 
+        String deletedAt = obj.isNull("deleted_at")
+                ? null
+                : obj.getString("deleted_at");
+
         String deliveredAt = obj.isNull("delivered_at")
                 ? null
                 : obj.getString("delivered_at");
@@ -793,8 +865,10 @@ public class MessageRepository {
                 obj.getString("created_at"),
                 deliveredAt,
                 readAt
+
         );
 
+        mensaje.setDeletedAt(deletedAt);
         mensaje.setStatus(status);
 
         return mensaje;

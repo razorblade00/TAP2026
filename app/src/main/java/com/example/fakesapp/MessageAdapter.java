@@ -1,6 +1,7 @@
 package com.example.fakesapp;
 
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -24,12 +25,22 @@ public class MessageAdapter extends RecyclerView.Adapter<MessageAdapter.MessageV
 
     private static final int COLOR_CHECK_GRAY = Color.parseColor("#8696A0");
     private static final int COLOR_CHECK_BLUE = Color.parseColor("#34B7F1");
+    private static final int COLOR_DELETED_TEXT = Color.parseColor("#8696A0");
+
+    public interface OnMessageLongClickListener {
+        void onMessageLongClick(MessageItem message);
+    }
 
     private final String currentUserId;
     private final List<MessageItem> messages = new ArrayList<>();
+    private OnMessageLongClickListener longClickListener;
 
     public MessageAdapter(String currentUserId) {
         this.currentUserId = currentUserId;
+    }
+
+    public void setOnMessageLongClickListener(OnMessageLongClickListener listener) {
+        this.longClickListener = listener;
     }
 
     @Override
@@ -52,22 +63,46 @@ public class MessageAdapter extends RecyclerView.Adapter<MessageAdapter.MessageV
     @Override
     public void onBindViewHolder(@NonNull MessageViewHolder holder, int position) {
         MessageItem item = messages.get(position);
+        boolean isMine = item.isSentByMe(currentUserId);
 
-        holder.tvMensajeTexto.setText(item.getContent());
         holder.tvMensajeHora.setText(formatearHora(item.getCreatedAt()));
 
-        if (holder.tvMensajeEstado != null) {
+        if (item.isDeleted()) {
+            holder.tvMensajeTexto.setText(
+                    isMine ? "🚫 Eliminaste este mensaje" : "🚫 Se eliminó este mensaje"
+            );
+            holder.tvMensajeTexto.setTypeface(null, Typeface.ITALIC);
+            holder.tvMensajeTexto.setTextColor(COLOR_DELETED_TEXT);
 
-            if (item.isSentByMe(currentUserId)) {
-                aplicarEstadoPalomitas(
-                        holder.tvMensajeEstado,
-                        item.getDeliveredAt(),
-                        item.getReadAt()
-                );
-                holder.tvMensajeEstado.setVisibility(View.VISIBLE);
-
-            } else {
+            if (holder.tvMensajeEstado != null) {
                 holder.tvMensajeEstado.setVisibility(View.GONE);
+            }
+            holder.itemView.setOnLongClickListener(null);
+        } else {
+            holder.tvMensajeTexto.setText(item.getContent());
+            holder.tvMensajeTexto.setTypeface(null, Typeface.NORMAL);
+            holder.tvMensajeTexto.setTextColor(holder.defaultTextColor);
+
+            if (holder.tvMensajeEstado != null) {
+                if (isMine) {
+                    aplicarEstadoPalomitas(
+                            holder.tvMensajeEstado,
+                            item.getDeliveredAt(),
+                            item.getReadAt()
+                    );
+                    holder.tvMensajeEstado.setVisibility(View.VISIBLE);
+                } else {
+                    holder.tvMensajeEstado.setVisibility(View.GONE);
+                }
+            }
+
+            if (isMine && longClickListener != null) {
+                holder.itemView.setOnLongClickListener(v -> {
+                    longClickListener.onMessageLongClick(item);
+                    return true;
+                });
+            } else {
+                holder.itemView.setOnLongClickListener(null);
             }
         }
     }
@@ -121,6 +156,22 @@ public class MessageAdapter extends RecyclerView.Adapter<MessageAdapter.MessageV
         }
     }
 
+    public void marcarMensajeComoEliminado(String messageId) {
+        if (messageId == null || messageId.trim().isEmpty()) {
+            return;
+        }
+
+        for (int i = 0; i < messages.size(); i++) {
+            MessageItem item = messages.get(i);
+
+            if (messageId.equals(item.getId())) {
+                item.markAsDeleted();
+                notifyItemChanged(i);
+                return;
+            }
+        }
+    }
+
     public boolean contieneMensaje(String messageId) {
         if (messageId == null || messageId.trim().isEmpty()) {
             return false;
@@ -135,31 +186,18 @@ public class MessageAdapter extends RecyclerView.Adapter<MessageAdapter.MessageV
         return false;
     }
 
-    // =========================================
-    // ESTADOS DE LAS PALOMITAS
-    // =========================================
-
     private void aplicarEstadoPalomitas(
             TextView tvEstado,
             String deliveredAt,
             String readAt
     ) {
-
-        // ESTADO 3: LEÍDO
         if (readAt != null && !readAt.isEmpty()) {
-
             tvEstado.setText("✓✓");
             tvEstado.setTextColor(COLOR_CHECK_BLUE);
-
-            // ESTADO 2: ENTREGADO
         } else if (deliveredAt != null && !deliveredAt.isEmpty()) {
-
             tvEstado.setText("✓✓");
             tvEstado.setTextColor(COLOR_CHECK_GRAY);
-
-            // ESTADO 1: ENVIADO
         } else {
-
             tvEstado.setText("✓");
             tvEstado.setTextColor(COLOR_CHECK_GRAY);
         }
@@ -194,7 +232,6 @@ public class MessageAdapter extends RecyclerView.Adapter<MessageAdapter.MessageV
                             "HH:mm",
                             Locale.getDefault()
                     );
-
                     return salida.format(fecha);
                 }
 
@@ -203,7 +240,6 @@ public class MessageAdapter extends RecyclerView.Adapter<MessageAdapter.MessageV
         }
 
         int idxT = isoDate.indexOf('T');
-
         if (idxT != -1 && isoDate.length() >= idxT + 6) {
             return isoDate.substring(idxT + 1, idxT + 6);
         }
@@ -211,14 +247,11 @@ public class MessageAdapter extends RecyclerView.Adapter<MessageAdapter.MessageV
         return "";
     }
 
-    // =========================================
-    // VIEW HOLDER
-    // =========================================
-
     static class MessageViewHolder extends RecyclerView.ViewHolder {
 
         final TextView tvMensajeTexto;
         final TextView tvMensajeHora;
+        final int defaultTextColor;
 
         @Nullable
         final TextView tvMensajeEstado;
@@ -229,6 +262,7 @@ public class MessageAdapter extends RecyclerView.Adapter<MessageAdapter.MessageV
             tvMensajeTexto = itemView.findViewById(R.id.tvMensajeTexto);
             tvMensajeHora = itemView.findViewById(R.id.tvMensajeHora);
             tvMensajeEstado = itemView.findViewById(R.id.tvMensajeEstado);
+            defaultTextColor = tvMensajeTexto.getCurrentTextColor();
         }
     }
 }
