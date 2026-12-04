@@ -2,19 +2,52 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:gravity="start"
+    android:gravity="start|bottom"
     android:orientation="horizontal"
     android:paddingHorizontal="12dp"
     android:paddingVertical="4dp">
 
+    <ImageView
+        android:id="@+id/ivAvatarRemitente"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
+        android:layout_marginEnd="8dp"
+        android:background="@drawable/bg_avatar"
+        android:clipToOutline="true"
+        android:contentDescription="Avatar del remitente"
+        android:scaleType="centerCrop"
+        android:src="@android:drawable/ic_menu_camera"
+        android:visibility="gone" />
+
     <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginEnd="64dp"
+        android:layout_marginEnd="56dp"
         android:background="#FFFFFF"
         android:orientation="vertical"
         android:paddingHorizontal="12dp"
         android:paddingVertical="8dp">
+
+        <TextView
+            android:id="@+id/tvMensajeRemitente"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="2dp"
+            android:textColor="#2457C5"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <ImageView
+            android:id="@+id/ivMensajeImagen"
+            android:layout_width="220dp"
+            android:layout_height="220dp"
+            android:layout_marginBottom="4dp"
+            android:adjustViewBounds="true"
+            android:background="#E8ECEF"
+            android:contentDescription="Imagen recibida"
+            android:scaleType="centerCrop"
+            android:visibility="gone" />
 
         <TextView
             android:id="@+id/tvMensajeTexto"

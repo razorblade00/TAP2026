@@ -3,10 +3,9 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#EEF2F8"
+    android:background="#ECE5DD"
     android:orientation="vertical">
 
-    <!-- CABECERA DEL CHAT -->
     <LinearLayout
         android:id="@+id/barraSuperiorChat"
         android:layout_width="match_parent"
@@ -29,12 +28,12 @@
 
         <ImageView
             android:id="@+id/ivAvatarContactoChat"
-            android:layout_width="38dp"
-            android:layout_height="38dp"
-            android:layout_marginStart="4dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginStart="6dp"
             android:background="@drawable/bg_avatar"
             android:clipToOutline="true"
-            android:contentDescription="Avatar del contacto"
+            android:contentDescription="Foto de contacto"
             android:scaleType="centerCrop"
             android:src="@android:drawable/ic_menu_camera" />
 
@@ -62,15 +61,98 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="Cargando mensajes..."
+                android:text="Conectando..."
                 android:textColor="#DCE8FF"
                 android:textSize="12sp" />
 
         </LinearLayout>
 
+        <ImageButton
+            android:id="@+id/btnInfoGrupo"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Ver integrantes del grupo"
+            android:src="@android:drawable/ic_menu_info_details"
+            android:visibility="gone"
+            app:tint="#FFFFFF" />
+
+        <ImageButton
+            android:id="@+id/btnBuscarChat"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Buscar en el chat"
+            android:src="@android:drawable/ic_menu_search"
+            app:tint="#FFFFFF" />
+
     </LinearLayout>
 
-    <!-- HISTORIAL DE MENSAJES -->
+    <LinearLayout
+        android:id="@+id/barraBusquedaChat"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#1D47A3"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="6dp"
+        android:visibility="gone">
+
+        <EditText
+            android:id="@+id/etBuscarEnChat"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_weight="1"
+            android:background="#FFFFFF"
+            android:hint="Buscar mensaje..."
+            android:imeOptions="actionSearch"
+            android:inputType="text"
+            android:maxLines="1"
+            android:paddingHorizontal="10dp"
+            android:textColor="#202020"
+            android:textColorHint="#888888"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/tvContadorBusquedaChat"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="8dp"
+            android:text="0/0"
+            android:textColor="#FFFFFF"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <ImageButton
+            android:id="@+id/btnBusquedaAnterior"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Coincidencia anterior"
+            android:src="@android:drawable/arrow_up_float"
+            app:tint="#FFFFFF" />
+
+        <ImageButton
+            android:id="@+id/btnBusquedaSiguiente"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Siguiente coincidencia"
+            android:src="@android:drawable/arrow_down_float"
+            app:tint="#FFFFFF" />
+
+        <ImageButton
+            android:id="@+id/btnCerrarBusquedaChat"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Cerrar búsqueda"
+            android:src="@android:drawable/ic_menu_close_clear_cancel"
+            app:tint="#FFFFFF" />
+
+    </LinearLayout>
+
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/rvMensajes"
         android:layout_width="match_parent"
@@ -79,37 +161,46 @@
         android:clipToPadding="false"
         android:paddingVertical="8dp" />
 
-    <!-- BARRA INFERIOR PARA REDACTAR Y ENVIAR -->
     <LinearLayout
         android:id="@+id/barraInferiorChat"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#FFFFFF"
+        android:background="#F0F2F5"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="10dp"
+        android:paddingHorizontal="8dp"
         android:paddingVertical="8dp">
+
+        <ImageButton
+            android:id="@+id/btnAdjuntarImagen"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Adjuntar imagen"
+            android:src="@android:drawable/ic_menu_gallery"
+            app:tint="#2457C5" />
 
         <EditText
             android:id="@+id/etMensaje"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginHorizontal="6dp"
             android:layout_weight="1"
-            android:background="#F4F6FA"
+            android:background="#FFFFFF"
             android:hint="Escribe un mensaje..."
             android:inputType="textCapSentences|textMultiLine"
             android:maxLines="4"
+            android:minHeight="42dp"
             android:paddingHorizontal="14dp"
             android:paddingVertical="10dp"
             android:textColor="#202020"
-            android:textColorHint="#777777"
+            android:textColorHint="#888888"
             android:textSize="15sp" />
 
         <ImageButton
             android:id="@+id/btnEnviarMensaje"
             android:layout_width="44dp"
             android:layout_height="44dp"
-            android:layout_marginStart="8dp"
             android:background="#2457C5"
             android:contentDescription="Enviar mensaje"
             android:src="@android:drawable/ic_menu_send"

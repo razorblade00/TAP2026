@@ -3,6 +3,7 @@ package com.example.fakesapp;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Color;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -16,7 +17,9 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -25,11 +28,12 @@ public class UsuarioAdapter
 
     private final Context context;
     private final ArrayList<Usuario> listaUsuarios;
-
-    // Descargar imágenes sin bloquear la interfaz
-    private final ExecutorService ejecutor =
-            Executors.newFixedThreadPool(3);
+    private final ExecutorService ejecutor = Executors.newFixedThreadPool(3);
     private final OnUsuarioClickListener listener;
+
+    private boolean modoSeleccionGrupo = false;
+    private final Set<String> idsSeleccionados = new HashSet<>();
+
     public interface OnUsuarioClickListener {
         void onUsuarioClick(Usuario usuario);
     }
@@ -43,9 +47,35 @@ public class UsuarioAdapter
         this.listaUsuarios = new ArrayList<>();
     }
 
-    // =========================================
-    // CREAR CADA FILA
-    // =========================================
+    public void setModoSeleccionGrupo(boolean activo) {
+        this.modoSeleccionGrupo = activo;
+        if (!activo) {
+            idsSeleccionados.clear();
+        }
+        notifyDataSetChanged();
+    }
+
+    public boolean isModoSeleccionGrupo() {
+        return modoSeleccionGrupo;
+    }
+
+    public void toggleSeleccion(String userId) {
+        if (userId == null) return;
+        if (idsSeleccionados.contains(userId)) {
+            idsSeleccionados.remove(userId);
+        } else {
+            idsSeleccionados.add(userId);
+        }
+        notifyDataSetChanged();
+    }
+
+    public ArrayList<String> getIdsSeleccionados() {
+        return new ArrayList<>(idsSeleccionados);
+    }
+
+    public int getCantidadSeleccionados() {
+        return idsSeleccionados.size();
+    }
 
     @NonNull
     @Override
@@ -59,143 +89,97 @@ public class UsuarioAdapter
         return new UsuarioViewHolder(vista);
     }
 
-    // =========================================
-    // ASIGNAR DATOS A CADA FILA
-    // =========================================
-
     @Override
     public void onBindViewHolder(
             @NonNull UsuarioViewHolder holder,
             int position) {
 
         Usuario usuario = listaUsuarios.get(position);
+        boolean seleccionado = modoSeleccionGrupo
+                && usuario.getId() != null
+                && idsSeleccionados.contains(usuario.getId());
 
-        holder.tvNombre.setText(usuario.getDisplayName());
+        holder.itemView.setBackgroundColor(
+                seleccionado ? Color.parseColor("#E3F2FD") : Color.TRANSPARENT
+        );
 
-        // Mostrar username
+        String nombreMostrado = usuario.getDisplayName();
+        if (seleccionado) {
+            nombreMostrado = "✓ " + nombreMostrado;
+        }
+        holder.tvNombre.setText(nombreMostrado);
+
         String username = usuario.getUsername();
-
         if (username == null || username.isEmpty()) {
             holder.tvUsername.setText("Sin nombre de usuario");
         } else {
             holder.tvUsername.setText("@" + username);
         }
 
-        // Mostrar descripción
         String about = usuario.getAbout();
-
         if (about == null || about.isEmpty()) {
             holder.tvAbout.setText("Sin descripción");
         } else {
             holder.tvAbout.setText(about);
         }
 
-        // Fotografía del usuario
         String avatarUrl = usuario.getAvatarUrl();
-
-        holder.imgUsuario.setImageResource(
-                android.R.drawable.ic_menu_camera
-        );
-
+        holder.imgUsuario.setImageResource(android.R.drawable.ic_menu_camera);
         holder.imgUsuario.setTag(avatarUrl);
 
         if (avatarUrl != null && !avatarUrl.isEmpty()) {
-
             ejecutor.execute(() -> {
-
                 Bitmap imagen = descargarImagen(avatarUrl);
-
                 if (imagen != null) {
-
                     holder.imgUsuario.post(() -> {
-
-                        // Evitar mostrar una imagen en otra fila reciclada
-                        if (avatarUrl.equals(
-                                holder.imgUsuario.getTag())) {
-
+                        if (avatarUrl.equals(holder.imgUsuario.getTag())) {
                             holder.imgUsuario.setImageBitmap(imagen);
                         }
                     });
                 }
             });
-
         }
 
-        // Detectar cuando se toca un usuario
         holder.itemView.setOnClickListener(v -> {
-
             if (listener != null) {
                 listener.onUsuarioClick(usuario);
             }
-
         });
     }
 
-    // =========================================
-    // DESCARGAR FOTOGRAFÍA
-    // =========================================
-
     private Bitmap descargarImagen(String urlImagen) {
-
         HttpURLConnection conexion = null;
-
         try {
-
             URL url = new URL(urlImagen);
-
-            conexion = (HttpURLConnection)
-                    url.openConnection();
-
+            conexion = (HttpURLConnection) url.openConnection();
             conexion.setConnectTimeout(10000);
             conexion.setReadTimeout(10000);
             conexion.setRequestMethod("GET");
 
-            try (InputStream entrada =
-                         conexion.getInputStream()) {
-
+            try (InputStream entrada = conexion.getInputStream()) {
                 return BitmapFactory.decodeStream(entrada);
             }
-
         } catch (Exception e) {
-
             return null;
-
         } finally {
-
             if (conexion != null) {
                 conexion.disconnect();
             }
         }
     }
 
-    // =========================================
-    // ACTUALIZAR LISTA DE USUARIOS
-    // =========================================
-
     public void actualizarLista(List<Usuario> usuarios) {
-
         listaUsuarios.clear();
         listaUsuarios.addAll(usuarios);
-
         notifyDataSetChanged();
     }
-
-    // =========================================
-    // CANTIDAD DE USUARIOS
-    // =========================================
 
     @Override
     public int getItemCount() {
         return listaUsuarios.size();
     }
 
-    // =========================================
-    // VIEW HOLDER
-    // =========================================
-
-    public static class UsuarioViewHolder
-            extends RecyclerView.ViewHolder {
-
+    public static class UsuarioViewHolder extends RecyclerView.ViewHolder {
         ImageView imgUsuario;
         TextView tvNombre;
         TextView tvUsername;
@@ -203,7 +187,6 @@ public class UsuarioAdapter
 
         public UsuarioViewHolder(@NonNull View itemView) {
             super(itemView);
-
             imgUsuario = itemView.findViewById(R.id.imgUsuario);
             tvNombre = itemView.findViewById(R.id.tvNombreUsuario);
             tvUsername = itemView.findViewById(R.id.tvUsername);
@@ -211,11 +194,8 @@ public class UsuarioAdapter
         }
     }
 
-    // Liberar los hilos al retirar el adaptador
     @Override
-    public void onDetachedFromRecyclerView(
-            @NonNull RecyclerView recyclerView) {
-
+    public void onDetachedFromRecyclerView(@NonNull RecyclerView recyclerView) {
         super.onDetachedFromRecyclerView(recyclerView);
         ejecutor.shutdownNow();
     }

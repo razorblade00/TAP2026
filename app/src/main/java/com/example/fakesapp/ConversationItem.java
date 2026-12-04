@@ -34,6 +34,10 @@ public class ConversationItem {
         this.updatedAt = updatedAt;
     }
 
+    public boolean isGroup() {
+        return "group".equalsIgnoreCase(conversationType);
+    }
+
     public String getConversationId() {
         return conversationId;
     }

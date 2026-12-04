@@ -6,10 +6,13 @@ public class MessageItem {
     public static final String STATUS_DELIVERED = "delivered";
     public static final String STATUS_READ = "read";
     public static final String TYPE_DELETED = "deleted";
+    public static final String TYPE_TEXT = "text";
+    public static final String TYPE_IMAGE = "image";
 
     private String id;
     private String conversationId;
     private String senderId;
+    private String senderName;
     private String content;
     private String messageType;
     private String createdAt;
@@ -21,6 +24,9 @@ public class MessageItem {
     public MessageItem() {
     }
 
+    public boolean isImage() {
+        return TYPE_IMAGE.equalsIgnoreCase(messageType);
+    }
     public MessageItem(
             String id,
             String conversationId,
@@ -57,6 +63,30 @@ public class MessageItem {
         this.readAt = readAt;
     }
 
+    public MessageItem(
+            String id,
+            String conversationId,
+            String senderId,
+            String content,
+            String messageType,
+            String createdAt,
+            String status,
+            String deliveredAt,
+            String readAt,
+            String deletedAt
+    ) {
+        this.id = id;
+        this.conversationId = conversationId;
+        this.senderId = senderId;
+        this.content = content;
+        this.messageType = messageType;
+        this.createdAt = createdAt;
+        this.status = status;
+        this.deliveredAt = deliveredAt;
+        this.readAt = readAt;
+        this.deletedAt = deletedAt;
+    }
+
     public boolean isSentByMe(String currentUserId) {
         return currentUserId != null && currentUserId.equals(senderId);
     }
@@ -80,6 +110,9 @@ public class MessageItem {
 
     public String getSenderId() { return senderId; }
     public void setSenderId(String senderId) { this.senderId = senderId; }
+
+    public String getSenderName() { return senderName; }
+    public void setSenderName(String senderName) { this.senderName = senderName; }
 
     public String getContent() { return content; }
     public void setContent(String content) { this.content = content; }

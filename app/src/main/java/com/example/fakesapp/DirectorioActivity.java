@@ -1,13 +1,19 @@
 package com.example.fakesapp;
 
+import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
+import android.text.InputType;
 import android.text.TextWatcher;
+import android.view.View;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.TextView;
+import android.widget.Toast;
 
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -16,83 +22,148 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 
-import androidx.appcompat.app.AlertDialog;
-
 public class DirectorioActivity extends AppCompatActivity {
 
+    private TextView tvTituloDirectorio;
+    private Button btnModoGrupo;
     private EditText etBuscarUsuarios;
     private TextView tvEstadoDirectorio;
     private RecyclerView rvUsuarios;
+    private Button btnConfirmarCrearGrupo;
 
     private UsuarioAdapter adapter;
 
     private String accessToken;
     private String userId;
 
-    private Handler handler =
-            new Handler(Looper.getMainLooper());
-
+    private final Handler handler = new Handler(Looper.getMainLooper());
     private Runnable busquedaPendiente;
-
-    // Identificador para distinguir las solicitudes de búsqueda
     private int numeroSolicitud = 0;
-
-    // Usuario seleccionado como destinatario
-    private Usuario destinatarioSeleccionado;
-
-    private String destinatarioId;
-    private String destinatarioNombre;
-    private String destinatarioFoto;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_directorio);
 
-        // 1. Relacionar elementos XML
-        etBuscarUsuarios =
-                findViewById(R.id.etBuscarUsuarios);
+        tvTituloDirectorio = findViewById(R.id.tvTituloDirectorio);
+        btnModoGrupo = findViewById(R.id.btnModoGrupo);
+        etBuscarUsuarios = findViewById(R.id.etBuscarUsuarios);
+        tvEstadoDirectorio = findViewById(R.id.tvEstadoDirectorio);
+        rvUsuarios = findViewById(R.id.rvUsuarios);
+        btnConfirmarCrearGrupo = findViewById(R.id.btnConfirmarCrearGrupo);
 
-        tvEstadoDirectorio =
-                findViewById(R.id.tvEstadoDirectorio);
+        rvUsuarios.setLayoutManager(new LinearLayoutManager(this));
 
-        rvUsuarios =
-                findViewById(R.id.rvUsuarios);
-
-        // 2. Configurar RecyclerView
-        rvUsuarios.setLayoutManager(
-                new LinearLayoutManager(this)
-        );
-
-        adapter = new UsuarioAdapter(
-                this,
-                usuario -> seleccionarDestinatario(usuario)
-        );
+        adapter = new UsuarioAdapter(this, this::manejarClickUsuario);
         rvUsuarios.setAdapter(adapter);
 
-        // 3. Configurar búsqueda
-        configurarBusqueda();
+        btnModoGrupo.setOnClickListener(v -> alternarModoGrupo());
+        btnConfirmarCrearGrupo.setOnClickListener(v -> mostrarDialogoNombreGrupo());
 
-        // 4. Obtener sesión y cargar directorio
+        configurarBusqueda();
         obtenerSesionUsuario();
     }
 
-    // =========================================
-    // OBTENER SESIÓN Y USUARIO ACTUAL
-    // =========================================
+    private void alternarModoGrupo() {
+        boolean activar = !adapter.isModoSeleccionGrupo();
+        adapter.setModoSeleccionGrupo(activar);
+
+        if (activar) {
+            tvTituloDirectorio.setText("Nuevo grupo");
+            btnModoGrupo.setText("Cancelar");
+            btnConfirmarCrearGrupo.setVisibility(View.VISIBLE);
+            actualizarTextoBotonCrearGrupo();
+        } else {
+            tvTituloDirectorio.setText("Directorio de usuarios");
+            btnModoGrupo.setText("Nuevo grupo");
+            btnConfirmarCrearGrupo.setVisibility(View.GONE);
+        }
+    }
+
+    private void actualizarTextoBotonCrearGrupo() {
+        int total = adapter.getCantidadSeleccionados();
+        btnConfirmarCrearGrupo.setText("Crear grupo (" + total + " seleccionados)");
+        btnConfirmarCrearGrupo.setEnabled(total > 0);
+    }
+
+    private void manejarClickUsuario(Usuario usuario) {
+        if (adapter.isModoSeleccionGrupo()) {
+            adapter.toggleSeleccion(usuario.getId());
+            actualizarTextoBotonCrearGrupo();
+            return;
+        }
+        seleccionarDestinatario(usuario);
+    }
+
+    private void mostrarDialogoNombreGrupo() {
+        ArrayList<String> miembrosSeleccionados = adapter.getIdsSeleccionados();
+        if (miembrosSeleccionados.isEmpty()) {
+            Toast.makeText(this, "Selecciona al menos un contacto", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        EditText inputNombreGrupo = new EditText(this);
+        inputNombreGrupo.setHint("Nombre del grupo (ej. Proyecto Final)");
+        inputNombreGrupo.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        int paddingPx = (int) (16 * getResources().getDisplayMetrics().density);
+        inputNombreGrupo.setPadding(paddingPx, paddingPx, paddingPx, paddingPx);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Nombre del grupo")
+                .setMessage("Participantes seleccionados: " + miembrosSeleccionados.size())
+                .setView(inputNombreGrupo)
+                .setNegativeButton("Cancelar", (dialog, which) -> dialog.dismiss())
+                .setPositiveButton("Crear", (dialog, which) -> {
+                    String titulo = inputNombreGrupo.getText().toString().trim();
+                    if (titulo.isEmpty()) {
+                        Toast.makeText(this, "Escribe un nombre para el grupo", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    crearGrupoEnSupabase(titulo, miembrosSeleccionados);
+                })
+                .show();
+    }
+
+    private void crearGrupoEnSupabase(String tituloGrupo, ArrayList<String> miembros) {
+        if (accessToken == null || accessToken.isEmpty()) {
+            tvEstadoDirectorio.setText("Error: no hay token de sesión activo.");
+            return;
+        }
+
+        btnConfirmarCrearGrupo.setEnabled(false);
+        tvEstadoDirectorio.setText("Creando grupo \"" + tituloGrupo + "\"...");
+
+        ConversationRepository repository = new ConversationRepository();
+        repository.createGroupConversation(
+                accessToken,
+                tituloGrupo,
+                miembros,
+                new ConversationRepository.CreateConversationCallback() {
+                    @Override
+                    public void onSuccess(String conversationId) {
+                        btnConfirmarCrearGrupo.setEnabled(true);
+                        abrirChat(conversationId, tituloGrupo, "");
+                    }
+
+                    @Override
+                    public void onError(String errorMessage) {
+                        btnConfirmarCrearGrupo.setEnabled(true);
+                        tvEstadoDirectorio.setText("Error al crear grupo: " + errorMessage);
+                        Toast.makeText(DirectorioActivity.this, errorMessage, Toast.LENGTH_LONG).show();
+                    }
+                }
+        );
+    }
 
     private void obtenerSesionUsuario() {
-
-        JSONObject sesion =
-                SessionManager.obtenerSesion(this);
+        JSONObject sesion = SessionManager.obtenerSesion(this);
 
         if (sesion == null) {
             mostrarEstado("No existe una sesión iniciada.");
             return;
         }
 
-        accessToken =
-                sesion.optString("access_token", "");
+        accessToken = sesion.optString("access_token", "");
 
         if (accessToken.isEmpty()) {
             mostrarEstado("No se encontró el token de acceso.");
@@ -101,19 +172,13 @@ public class DirectorioActivity extends AppCompatActivity {
 
         tvEstadoDirectorio.setText("Identificando usuario...");
 
-        // Consultar UUID en Supabase Auth
         SupabaseProfileService.obtenerUsuarioActual(
                 accessToken,
                 new SupabaseProfileService.ResultadoCallback() {
-
                     @Override
                     public void onSuccess(String id) {
-
                         runOnUiThread(() -> {
-
                             userId = id;
-
-                            // Consultar perfiles
                             cargarUsuarios("");
                         });
                     }
@@ -126,73 +191,42 @@ public class DirectorioActivity extends AppCompatActivity {
         );
     }
 
-    // =========================================
-    // CONFIGURAR BÚSQUEDA
-    // =========================================
-
     private void configurarBusqueda() {
-
         etBuscarUsuarios.addTextChangedListener(
                 new TextWatcher() {
-
                     @Override
-                    public void beforeTextChanged(
-                            CharSequence s,
-                            int start,
-                            int count,
-                            int after) {
+                    public void beforeTextChanged(CharSequence s, int start, int count, int after) {
                     }
 
                     @Override
-                    public void onTextChanged(
-                            CharSequence s,
-                            int start,
-                            int before,
-                            int count) {
+                    public void onTextChanged(CharSequence s, int start, int before, int count) {
                     }
 
                     @Override
                     public void afterTextChanged(Editable s) {
-
-                        // Cancelar búsqueda pendiente
                         if (busquedaPendiente != null) {
-                            handler.removeCallbacks(
-                                    busquedaPendiente
-                            );
+                            handler.removeCallbacks(busquedaPendiente);
                         }
 
-                        String termino =
-                                s.toString().trim();
-
-                        // Esperar un poco antes de consultar
+                        String termino = s.toString().trim();
                         busquedaPendiente = () -> {
-
                             if (userId != null) {
                                 cargarUsuarios(termino);
                             }
                         };
 
-                        handler.postDelayed(
-                                busquedaPendiente,
-                                400
-                        );
+                        handler.postDelayed(busquedaPendiente, 400);
                     }
                 }
         );
     }
 
-    // =========================================
-    // CONSULTAR USUARIOS
-    // =========================================
-
     private void cargarUsuarios(String termino) {
-
         if (userId == null || accessToken == null) {
             return;
         }
 
         final int solicitudActual = ++numeroSolicitud;
-
         tvEstadoDirectorio.setText("Buscando usuarios...");
 
         SupabaseProfileService.consultarUsuarios(
@@ -200,14 +234,9 @@ public class DirectorioActivity extends AppCompatActivity {
                 userId,
                 termino,
                 new SupabaseProfileService.UsuariosCallback() {
-
                     @Override
-                    public void onSuccess(
-                            ArrayList<Usuario> usuarios) {
-
+                    public void onSuccess(ArrayList<Usuario> usuarios) {
                         runOnUiThread(() -> {
-
-                            // Ignorar resultados de búsquedas anteriores
                             if (solicitudActual != numeroSolicitud
                                     || isFinishing()
                                     || isDestroyed()) {
@@ -217,60 +246,39 @@ public class DirectorioActivity extends AppCompatActivity {
                             adapter.actualizarLista(usuarios);
 
                             if (usuarios.isEmpty()) {
-
-                                tvEstadoDirectorio.setText(
-                                        "No se encontraron usuarios."
-                                );
-
+                                tvEstadoDirectorio.setText("No se encontraron usuarios.");
                             } else {
-
-                                tvEstadoDirectorio.setText(
-                                        "Usuarios encontrados: "
-                                                + usuarios.size()
-                                );
+                                tvEstadoDirectorio.setText("Usuarios encontrados: " + usuarios.size());
                             }
                         });
                     }
 
                     @Override
                     public void onError(String error) {
-
                         runOnUiThread(() -> {
-
                             if (solicitudActual != numeroSolicitud
                                     || isFinishing()
                                     || isDestroyed()) {
                                 return;
                             }
-
-                            tvEstadoDirectorio.setText(
-                                    "Error: " + error
-                            );
+                            tvEstadoDirectorio.setText("Error: " + error);
                         });
                     }
                 }
         );
     }
-// =========================================
-    // SELECCIONAR DESTINATARIO Y CREAR/OBTENER CHAT
-    // =========================================
 
     private void seleccionarDestinatario(Usuario usuario) {
-
         new AlertDialog.Builder(this)
                 .setTitle("Seleccionar destinatario")
                 .setMessage(
-                        "¿Deseas seleccionar a " + usuario.getDisplayName()+ " para iniciar una conversación?"
+                        "¿Deseas iniciar una conversación con " + usuario.getDisplayName() + "?"
                 )
-                .setNegativeButton("Cancelar", (dialog, which) -> {
-                    dialog.dismiss();
-                })
-                .setPositiveButton("Seleccionar", (dialog, which) -> {
-
-                    destinatarioSeleccionado = usuario;
-                    destinatarioId = usuario.getId();
-                    destinatarioNombre = usuario.getDisplayName();
-                    destinatarioFoto = usuario.getAvatarUrl();
+                .setNegativeButton("Cancelar", (dialog, which) -> dialog.dismiss())
+                .setPositiveButton("Iniciar chat", (dialog, which) -> {
+                    String destinatarioId = usuario.getId();
+                    String destinatarioNombre = usuario.getDisplayName();
+                    String destinatarioFoto = usuario.getAvatarUrl() != null ? usuario.getAvatarUrl() : "";
 
                     if (accessToken == null || accessToken.isEmpty()) {
                         tvEstadoDirectorio.setText("Error: no hay token de sesión activo.");
@@ -291,18 +299,9 @@ public class DirectorioActivity extends AppCompatActivity {
                             accessToken,
                             destinatarioId,
                             new ConversationRepository.CreateConversationCallback() {
-
                                 @Override
                                 public void onSuccess(String conversationId) {
-                                    tvEstadoDirectorio.setText(
-                                            "Conversación lista con " + destinatarioNombre
-                                    );
-
-                                    android.widget.Toast.makeText(
-                                            DirectorioActivity.this,
-                                            "Conversación lista (" + conversationId + ")",
-                                            android.widget.Toast.LENGTH_LONG
-                                    ).show();
+                                    abrirChat(conversationId, destinatarioNombre, destinatarioFoto);
                                 }
 
                                 @Override
@@ -310,11 +309,10 @@ public class DirectorioActivity extends AppCompatActivity {
                                     tvEstadoDirectorio.setText(
                                             "Error al crear conversación: " + errorMessage
                                     );
-
-                                    android.widget.Toast.makeText(
+                                    Toast.makeText(
                                             DirectorioActivity.this,
                                             errorMessage,
-                                            android.widget.Toast.LENGTH_LONG
+                                            Toast.LENGTH_LONG
                                     ).show();
                                 }
                             }
@@ -322,24 +320,25 @@ public class DirectorioActivity extends AppCompatActivity {
                 })
                 .show();
     }
-    // =========================================
-    // MOSTRAR ESTADO
-    // =========================================
+
+    private void abrirChat(String conversationId, String tituloChat, String avatarUrl) {
+        Intent intent = new Intent(this, ChatActivity.class);
+        intent.putExtra(ChatActivity.EXTRA_CONVERSATION_ID, conversationId);
+        intent.putExtra(ChatActivity.EXTRA_OTHER_USER_NAME, tituloChat);
+        intent.putExtra(ChatActivity.EXTRA_OTHER_USER_AVATAR, avatarUrl);
+        startActivity(intent);
+        finish();
+    }
 
     private void mostrarEstado(String mensaje) {
-
-        runOnUiThread(() -> {
-            tvEstadoDirectorio.setText(mensaje);
-        });
+        runOnUiThread(() -> tvEstadoDirectorio.setText(mensaje));
     }
 
     @Override
     protected void onDestroy() {
-
         if (busquedaPendiente != null) {
             handler.removeCallbacks(busquedaPendiente);
         }
-
         super.onDestroy();
     }
 }

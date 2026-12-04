@@ -78,10 +78,14 @@ public class ConversationAdapter extends RecyclerView.Adapter<ConversationAdapte
                 : item.getUpdatedAt();
         holder.tvHora.setText(formatearHora(fechaCruda));
 
-        holder.imgAvatar.setImageResource(android.R.drawable.ic_menu_camera);
-        String avatarUrl = item.getOtherAvatarUrl();
-        if (avatarUrl != null && !avatarUrl.trim().isEmpty()) {
-            cargarAvatar(holder, avatarUrl, position);
+        if (item.isGroup()) {
+            holder.imgAvatar.setImageResource(android.R.drawable.ic_menu_myplaces);
+        } else {
+            holder.imgAvatar.setImageResource(android.R.drawable.ic_menu_camera);
+            String avatarUrl = item.getOtherAvatarUrl();
+            if (avatarUrl != null && !avatarUrl.trim().isEmpty()) {
+                cargarAvatar(holder, avatarUrl, position);
+            }
         }
 
         holder.itemView.setOnClickListener(v -> {
@@ -118,7 +122,6 @@ public class ConversationAdapter extends RecyclerView.Adapter<ConversationAdapte
                     }
                 }
             } catch (Exception ignored) {
-                // Mantiene el ícono por defecto si no se puede descargar
             } finally {
                 if (conexion != null) {
                     conexion.disconnect();

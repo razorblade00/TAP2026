@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -52,14 +53,20 @@ public class HomeActivity extends AppCompatActivity {
     private View barraSuperiorHome;
     private ImageView ivPerfilPropio;
     private EditText etBuscarEnHome;
+    private View contenedorTabsBusquedaHome;
+    private TextView tabBuscarContactos;
+    private TextView tabBuscarMensajes;
     private TextView tvEstadoHome;
     private RecyclerView rvConversaciones;
     private RecyclerView rvResultadosBusqueda;
+    private RecyclerView rvResultadosMensajes;
     private FloatingActionButton fabDirectorio;
 
     private ConversationAdapter conversacionAdapter;
     private UsuarioAdapter busquedaContactoAdapter;
+    private SearchMessageAdapter searchMessageAdapter;
     private ConversationRepository conversationRepository;
+    private MessageRepository messageRepository;
 
     private final ExecutorService avatarExecutor = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -77,6 +84,7 @@ public class HomeActivity extends AppCompatActivity {
 
     private Runnable busquedaPendiente;
     private int numeroSolicitud = 0;
+    private boolean buscandoMensajes = false;
 
     private String accessToken = "";
     private String currentUserId = null;
@@ -86,19 +94,20 @@ public class HomeActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_home);
 
-        // 1. Vincular vistas
         barraSuperiorHome = findViewById(R.id.barraSuperiorHome);
         ivPerfilPropio = findViewById(R.id.ivPerfilPropio);
         etBuscarEnHome = findViewById(R.id.etBuscarEnHome);
+        contenedorTabsBusquedaHome = findViewById(R.id.contenedorTabsBusquedaHome);
+        tabBuscarContactos = findViewById(R.id.tabBuscarContactos);
+        tabBuscarMensajes = findViewById(R.id.tabBuscarMensajes);
         tvEstadoHome = findViewById(R.id.tvEstadoHome);
         rvConversaciones = findViewById(R.id.rvConversaciones);
         rvResultadosBusqueda = findViewById(R.id.rvResultadosBusqueda);
+        rvResultadosMensajes = findViewById(R.id.rvResultadosMensajes);
         fabDirectorio = findViewById(R.id.fabDirectorio);
 
-        // 2. Respetar barra de estado superior
         configurarInsetsBarraSuperior();
 
-        // 3. Validar sesión local antes de pedir permisos o cargar datos
         JSONObject sesion = SessionManager.obtenerSesion(this);
 
         if (sesion == null) {
@@ -113,14 +122,14 @@ public class HomeActivity extends AppCompatActivity {
             return;
         }
 
-        // 4. Solicitar permiso de notificaciones en Android 13+
         verificarPermisoNotificaciones();
 
         conversationRepository = new ConversationRepository();
+        messageRepository = new MessageRepository();
 
-        // 5. Configurar RecyclerViews
         rvConversaciones.setLayoutManager(new LinearLayoutManager(this));
         rvResultadosBusqueda.setLayoutManager(new LinearLayoutManager(this));
+        rvResultadosMensajes.setLayoutManager(new LinearLayoutManager(this));
 
         busquedaContactoAdapter = new UsuarioAdapter(
                 this,
@@ -129,10 +138,8 @@ public class HomeActivity extends AppCompatActivity {
 
         rvResultadosBusqueda.setAdapter(busquedaContactoAdapter);
 
-        // 6. Menú desplegable en foto de perfil propia
         ivPerfilPropio.setOnClickListener(this::mostrarMenuPerfil);
 
-        // 7. Botón flotante hacia el directorio completo
         fabDirectorio.setOnClickListener(v -> {
             Intent intent = new Intent(
                     HomeActivity.this,
@@ -141,11 +148,43 @@ public class HomeActivity extends AppCompatActivity {
             startActivity(intent);
         });
 
-        // 8. Configurar buscador superior
+        configurarTabsBusqueda();
         configurarBuscador();
-
-        // 9. Identificar usuario y cargar perfil + conversaciones
         inicializarUsuario();
+    }
+
+    private void configurarTabsBusqueda() {
+        tabBuscarContactos.setOnClickListener(v -> {
+            if (!buscandoMensajes) return;
+            buscandoMensajes = false;
+            actualizarEstiloTabsBusqueda();
+            ejecutarBusquedaSegunModo(etBuscarEnHome.getText().toString().trim());
+        });
+
+        tabBuscarMensajes.setOnClickListener(v -> {
+            if (buscandoMensajes) return;
+            buscandoMensajes = true;
+            actualizarEstiloTabsBusqueda();
+            ejecutarBusquedaSegunModo(etBuscarEnHome.getText().toString().trim());
+        });
+    }
+
+    private void actualizarEstiloTabsBusqueda() {
+        if (buscandoMensajes) {
+            tabBuscarContactos.setBackgroundColor(Color.parseColor("#1B439B"));
+            tabBuscarContactos.setTextColor(Color.parseColor("#DCE8FF"));
+            tabBuscarMensajes.setBackgroundColor(Color.WHITE);
+            tabBuscarMensajes.setTextColor(Color.parseColor("#2457C5"));
+            rvResultadosBusqueda.setVisibility(View.GONE);
+            rvResultadosMensajes.setVisibility(View.VISIBLE);
+        } else {
+            tabBuscarContactos.setBackgroundColor(Color.WHITE);
+            tabBuscarContactos.setTextColor(Color.parseColor("#2457C5"));
+            tabBuscarMensajes.setBackgroundColor(Color.parseColor("#1B439B"));
+            tabBuscarMensajes.setTextColor(Color.parseColor("#DCE8FF"));
+            rvResultadosMensajes.setVisibility(View.GONE);
+            rvResultadosBusqueda.setVisibility(View.VISIBLE);
+        }
     }
 
     private void verificarPermisoNotificaciones() {
@@ -202,10 +241,6 @@ public class HomeActivity extends AppCompatActivity {
         }
     }
 
-    // =========================================
-    // MARCAR MENSAJES COMO ENTREGADOS
-    // =========================================
-
     private void marcarPendientesComoEntregados() {
         if (accessToken == null || accessToken.isEmpty()) {
             return;
@@ -253,10 +288,6 @@ public class HomeActivity extends AppCompatActivity {
         }
     }
 
-    // =========================================
-    // IDENTIFICAR USUARIO Y PERFIL PROPIO
-    // =========================================
-
     void inicializarUsuario() {
         tvEstadoHome.setText("Cargando conversaciones...");
 
@@ -269,7 +300,6 @@ public class HomeActivity extends AppCompatActivity {
                         runOnUiThread(() -> {
                             currentUserId = id;
 
-                            // Configurar canal de notificaciones y registrar token FCM
                             inicializarNotificacionesPush(accessToken, currentUserId);
 
                             conversacionAdapter = new ConversationAdapter(
@@ -277,11 +307,25 @@ public class HomeActivity extends AppCompatActivity {
                                     conversacion -> abrirChat(
                                             conversacion.getConversationId(),
                                             conversacion.getOtherDisplayName(),
-                                            conversacion.getOtherAvatarUrl()
+                                            conversacion.getOtherAvatarUrl(),
+                                            ""
                                     )
                             );
-
                             rvConversaciones.setAdapter(conversacionAdapter);
+
+                            searchMessageAdapter = new SearchMessageAdapter(
+                                    currentUserId,
+                                    resultado -> {
+                                        etBuscarEnHome.setText("");
+                                        abrirChat(
+                                                resultado.getConversationId(),
+                                                resultado.getChatTitle(),
+                                                "",
+                                                resultado.getMessageId()
+                                        );
+                                    }
+                            );
+                            rvResultadosMensajes.setAdapter(searchMessageAdapter);
 
                             cargarPerfilPropio();
                             cargarConversaciones();
@@ -297,10 +341,6 @@ public class HomeActivity extends AppCompatActivity {
                 }
         );
     }
-
-    // =========================================
-    // CONFIGURAR NOTIFICACIONES Y TOKEN FCM
-    // =========================================
 
     private void inicializarNotificacionesPush(String accessToken, String userId) {
         NotificationHelper.crearCanalNotificaciones(this);
@@ -324,10 +364,6 @@ public class HomeActivity extends AppCompatActivity {
                     );
                 });
     }
-
-    // =========================================
-    // CARGAR PERFIL PROPIO
-    // =========================================
 
     private void cargarPerfilPropio() {
         if (currentUserId == null) {
@@ -354,7 +390,6 @@ public class HomeActivity extends AppCompatActivity {
 
                     @Override
                     public void onError(String error) {
-                        // Mantiene el ícono por defecto
                     }
                 }
         );
@@ -383,7 +418,6 @@ public class HomeActivity extends AppCompatActivity {
                     }
                 }
             } catch (Exception ignored) {
-                // Mantiene el ícono por defecto si falla la descarga
             } finally {
                 if (conexion != null) {
                     conexion.disconnect();
@@ -391,10 +425,6 @@ public class HomeActivity extends AppCompatActivity {
             }
         });
     }
-
-    // =========================================
-    // MENU DESPLEGABLE EN FOTO DE PERFIL
-    // =========================================
 
     private void mostrarMenuPerfil(View anchor) {
         PopupMenu popup = new PopupMenu(this, anchor);
@@ -415,10 +445,6 @@ public class HomeActivity extends AppCompatActivity {
         popup.show();
     }
 
-    // =========================================
-    // BUSCADOR SUPERIOR DE CONTACTOS
-    // =========================================
-
     private void configurarBuscador() {
         etBuscarEnHome.addTextChangedListener(new TextWatcher() {
             @Override
@@ -438,21 +464,73 @@ public class HomeActivity extends AppCompatActivity {
                 String termino = s.toString().trim();
 
                 if (termino.isEmpty()) {
+                    contenedorTabsBusquedaHome.setVisibility(View.GONE);
                     rvResultadosBusqueda.setVisibility(View.GONE);
+                    rvResultadosMensajes.setVisibility(View.GONE);
                     rvConversaciones.setVisibility(View.VISIBLE);
                     tvEstadoHome.setText("Chats recientes");
                     cargarConversaciones();
                     return;
                 }
 
+                contenedorTabsBusquedaHome.setVisibility(View.VISIBLE);
                 rvConversaciones.setVisibility(View.GONE);
-                rvResultadosBusqueda.setVisibility(View.VISIBLE);
-                tvEstadoHome.setText("Buscando contactos...");
+                actualizarEstiloTabsBusqueda();
 
-                busquedaPendiente = () -> buscarContactos(termino);
+                busquedaPendiente = () -> ejecutarBusquedaSegunModo(termino);
                 handler.postDelayed(busquedaPendiente, 350);
             }
         });
+    }
+
+    private void ejecutarBusquedaSegunModo(String termino) {
+        if (termino.isEmpty()) return;
+        if (buscandoMensajes) {
+            buscarMensajesGlobalmente(termino);
+        } else {
+            buscarContactos(termino);
+        }
+    }
+
+    private void buscarMensajesGlobalmente(String termino) {
+        if (currentUserId == null || searchMessageAdapter == null) {
+            return;
+        }
+        if (termino.length() < 2) {
+            searchMessageAdapter.actualizarResultados(new ArrayList<>(), termino);
+            tvEstadoHome.setText("Escribe al menos 2 caracteres para buscar mensajes");
+            return;
+        }
+
+        final int solicitudActual = ++numeroSolicitud;
+        tvEstadoHome.setText("Buscando mensajes...");
+
+        messageRepository.searchMessages(
+                accessToken,
+                termino,
+                new MessageRepository.SearchMessagesCallback() {
+                    @Override
+                    public void onSuccess(List<SearchMessageResult> results) {
+                        if (solicitudActual != numeroSolicitud || isFinishing() || isDestroyed()) {
+                            return;
+                        }
+                        searchMessageAdapter.actualizarResultados(results, termino);
+                        if (results.isEmpty()) {
+                            tvEstadoHome.setText("Sin mensajes con \"" + termino + "\"");
+                        } else {
+                            tvEstadoHome.setText("Mensajes encontrados (" + results.size() + ")");
+                        }
+                    }
+
+                    @Override
+                    public void onError(String errorMessage) {
+                        if (solicitudActual != numeroSolicitud || isFinishing() || isDestroyed()) {
+                            return;
+                        }
+                        tvEstadoHome.setText("Error al buscar mensajes: " + errorMessage);
+                    }
+                }
+        );
     }
 
     private void buscarContactos(String termino) {
@@ -461,6 +539,7 @@ public class HomeActivity extends AppCompatActivity {
         }
 
         final int solicitudActual = ++numeroSolicitud;
+        tvEstadoHome.setText("Buscando contactos...");
 
         SupabaseProfileService.consultarUsuarios(
                 accessToken,
@@ -526,7 +605,8 @@ public class HomeActivity extends AppCompatActivity {
                         abrirChat(
                                 conversationId,
                                 contacto.getDisplayName(),
-                                contacto.getAvatarUrl()
+                                contacto.getAvatarUrl(),
+                                ""
                         );
                     }
 
@@ -538,10 +618,6 @@ public class HomeActivity extends AppCompatActivity {
                 }
         );
     }
-
-    // =========================================
-    // CARGAR CONVERSACIONES
-    // =========================================
 
     private void cargarConversaciones() {
         if (conversacionAdapter == null) {
@@ -578,7 +654,8 @@ public class HomeActivity extends AppCompatActivity {
     private void abrirChat(
             String conversationId,
             String otherUserName,
-            String otherUserAvatar
+            String otherUserAvatar,
+            String targetMessageId
     ) {
         if (conversationId == null || conversationId.trim().isEmpty()) {
             Toast.makeText(this, "No se pudo abrir la conversación.", Toast.LENGTH_SHORT).show();
@@ -589,12 +666,11 @@ public class HomeActivity extends AppCompatActivity {
         intent.putExtra(ChatActivity.EXTRA_CONVERSATION_ID, conversationId);
         intent.putExtra(ChatActivity.EXTRA_OTHER_USER_NAME, otherUserName);
         intent.putExtra(ChatActivity.EXTRA_OTHER_USER_AVATAR, otherUserAvatar);
+        if (targetMessageId != null && !targetMessageId.isEmpty()) {
+            intent.putExtra(ChatActivity.EXTRA_TARGET_MESSAGE_ID, targetMessageId);
+        }
         startActivity(intent);
     }
-
-    // =========================================
-    // CERRAR SESION
-    // =========================================
 
     private void cerrarSesion() {
         JSONObject sesion = SessionManager.obtenerSesion(this);

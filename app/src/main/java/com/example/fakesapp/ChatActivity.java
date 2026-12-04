@@ -1,19 +1,27 @@
 package com.example.fakesapp;
 
+import android.content.Context;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
+import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.View;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -27,10 +35,12 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.TimeZone;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -40,6 +50,7 @@ public class ChatActivity extends AppCompatActivity {
     public static final String EXTRA_CONVERSATION_ID = "conversation_id";
     public static final String EXTRA_OTHER_USER_NAME = "other_user_name";
     public static final String EXTRA_OTHER_USER_AVATAR = "other_user_avatar";
+    public static final String EXTRA_TARGET_MESSAGE_ID = "target_message_id";
     public static String activeConversationId = "";
 
     private static final long TYPING_STOP_DELAY_MS = 1500L;
@@ -50,15 +61,35 @@ public class ChatActivity extends AppCompatActivity {
     private ImageView ivAvatarContactoChat;
     private TextView tvNombreContactoChat;
     private TextView tvEstadoChat;
+    private ImageButton btnInfoGrupo;
+    private ImageButton btnBuscarChat;
+
+    private View barraBusquedaChat;
+    private EditText etBuscarEnChat;
+    private TextView tvContadorBusquedaChat;
+    private ImageButton btnBusquedaAnterior;
+    private ImageButton btnBusquedaSiguiente;
+    private ImageButton btnCerrarBusquedaChat;
+
     private RecyclerView rvMensajes;
     private EditText etMensaje;
     private ImageButton btnEnviarMensaje;
+    private ImageButton btnAdjuntarImagen;
 
     private MessageRepository messageRepository;
     private MessageAdapter messageAdapter;
 
     private final ExecutorService avatarExecutor = Executors.newSingleThreadExecutor();
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private final ActivityResultLauncher<String> seleccionarImagenLauncher =
+            registerForActivityResult(
+                    new ActivityResultContracts.GetContent(),
+                    uri -> {
+                        if (uri != null) {
+                            enviarImagenSeleccionada(uri);
+                        }
+                    }
+            );
     private Runnable stopTypingRunnable;
 
     private String accessToken = "";
@@ -67,6 +98,13 @@ public class ChatActivity extends AppCompatActivity {
     private String otherUserName = "Chat";
     private String otherUserAvatar = "";
     private String otherUserLastSeenIso = "";
+    private String targetMessageId = "";
+
+    private boolean isGroupChat = false;
+    private String groupMembersSubtitle = "";
+
+    private List<Integer> matchingPositions = new ArrayList<>();
+    private int currentMatchIndex = -1;
 
     private boolean enviando = false;
     private boolean estaEscribiendoLocal = false;
@@ -86,11 +124,35 @@ public class ChatActivity extends AppCompatActivity {
         ivAvatarContactoChat = findViewById(R.id.ivAvatarContactoChat);
         tvNombreContactoChat = findViewById(R.id.tvNombreContactoChat);
         tvEstadoChat = findViewById(R.id.tvEstadoChat);
+        btnInfoGrupo = findViewById(R.id.btnInfoGrupo);
+        btnBuscarChat = findViewById(R.id.btnBuscarChat);
+
+        barraBusquedaChat = findViewById(R.id.barraBusquedaChat);
+        etBuscarEnChat = findViewById(R.id.etBuscarEnChat);
+        tvContadorBusquedaChat = findViewById(R.id.tvContadorBusquedaChat);
+        btnBusquedaAnterior = findViewById(R.id.btnBusquedaAnterior);
+        btnBusquedaSiguiente = findViewById(R.id.btnBusquedaSiguiente);
+        btnCerrarBusquedaChat = findViewById(R.id.btnCerrarBusquedaChat);
+
         rvMensajes = findViewById(R.id.rvMensajes);
         etMensaje = findViewById(R.id.etMensaje);
         btnEnviarMensaje = findViewById(R.id.btnEnviarMensaje);
+        btnAdjuntarImagen = findViewById(R.id.btnAdjuntarImagen);
+
+        if (btnAdjuntarImagen != null) {
+            btnAdjuntarImagen.setOnClickListener(v -> {
+                if (!enviando) {
+                    seleccionarImagenLauncher.launch("image/*");
+                }
+            });
+        }
+
+        if (btnInfoGrupo != null) {
+            btnInfoGrupo.setOnClickListener(v -> abrirPantallaIntegrantesGrupo());
+        }
 
         configurarInsets();
+        configurarBarraBusqueda();
 
         conversationId = getIntent().getStringExtra(EXTRA_CONVERSATION_ID);
         if (conversationId == null) {
@@ -107,6 +169,11 @@ public class ChatActivity extends AppCompatActivity {
             otherUserAvatar = "";
         }
 
+        targetMessageId = getIntent().getStringExtra(EXTRA_TARGET_MESSAGE_ID);
+        if (targetMessageId == null) {
+            targetMessageId = "";
+        }
+
         tvNombreContactoChat.setText(otherUserName);
         btnVolverChat.setOnClickListener(v -> finish());
 
@@ -117,6 +184,9 @@ public class ChatActivity extends AppCompatActivity {
         LinearLayoutManager layoutManager = new LinearLayoutManager(this);
         layoutManager.setStackFromEnd(true);
         rvMensajes.setLayoutManager(layoutManager);
+        rvMensajes.setItemViewCacheSize(24);
+        rvMensajes.setDrawingCacheEnabled(true);
+        rvMensajes.setDrawingCacheQuality(View.DRAWING_CACHE_QUALITY_HIGH);
 
         messageRepository = new MessageRepository();
 
@@ -140,8 +210,87 @@ public class ChatActivity extends AppCompatActivity {
         inicializarUsuarioYMensajes();
     }
 
+    private void configurarBarraBusqueda() {
+        btnBuscarChat.setOnClickListener(v -> abrirBarraBusqueda());
+        btnCerrarBusquedaChat.setOnClickListener(v -> cerrarBarraBusqueda());
+
+        btnBusquedaAnterior.setOnClickListener(v -> navegarCoincidencia(-1));
+        btnBusquedaSiguiente.setOnClickListener(v -> navegarCoincidencia(1));
+
+        etBuscarEnChat.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                ejecutarBusquedaEnChat(s != null ? s.toString() : "");
+            }
+        });
+    }
+
+    private void abrirBarraBusqueda() {
+        barraBusquedaChat.setVisibility(View.VISIBLE);
+        etBuscarEnChat.requestFocus();
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.showSoftInput(etBuscarEnChat, InputMethodManager.SHOW_IMPLICIT);
+        }
+    }
+
+    private void cerrarBarraBusqueda() {
+        barraBusquedaChat.setVisibility(View.GONE);
+        etBuscarEnChat.setText("");
+        matchingPositions.clear();
+        currentMatchIndex = -1;
+        tvContadorBusquedaChat.setText("0/0");
+        if (messageAdapter != null) {
+            messageAdapter.setSearchQuery("");
+        }
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.hideSoftInputFromWindow(etBuscarEnChat.getWindowToken(), 0);
+        }
+    }
+
+    private void ejecutarBusquedaEnChat(String query) {
+        if (messageAdapter == null) {
+            return;
+        }
+        matchingPositions = messageAdapter.setSearchQuery(query);
+        if (matchingPositions.isEmpty()) {
+            currentMatchIndex = -1;
+            tvContadorBusquedaChat.setText("0/0");
+        } else {
+            currentMatchIndex = matchingPositions.size() - 1;
+            actualizarContadorYDesplazar();
+        }
+    }
+
+    private void navegarCoincidencia(int delta) {
+        if (matchingPositions.isEmpty()) {
+            return;
+        }
+        int total = matchingPositions.size();
+        currentMatchIndex = (currentMatchIndex + delta + total) % total;
+        actualizarContadorYDesplazar();
+    }
+
+    private void actualizarContadorYDesplazar() {
+        if (currentMatchIndex < 0 || currentMatchIndex >= matchingPositions.size()) {
+            return;
+        }
+        int pos = matchingPositions.get(currentMatchIndex);
+        tvContadorBusquedaChat.setText((currentMatchIndex + 1) + "/" + matchingPositions.size());
+        rvMensajes.scrollToPosition(pos);
+    }
+
     @Override
-    protected void onNewIntent(android.content.Intent intent) {
+    protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
 
@@ -150,12 +299,19 @@ public class ChatActivity extends AppCompatActivity {
             return;
         }
 
-        // Si es la misma conversación que ya está abierta, no recargar todo
+        targetMessageId = intent.getStringExtra(EXTRA_TARGET_MESSAGE_ID);
+        if (targetMessageId == null) {
+            targetMessageId = "";
+        }
+
         if (nuevoConversationId.equals(conversationId)) {
+            if (!targetMessageId.isEmpty() && messageAdapter != null) {
+                desplazarAMensajeObjetivo(messageAdapter, null);
+            }
             return;
         }
 
-        // Desconectar el canal Realtime de la conversación anterior
+        cerrarBarraBusqueda();
         detenerEstadoEscrituraLocal();
         if (messageRepository != null) {
             messageRepository.disconnectRealtime();
@@ -175,15 +331,22 @@ public class ChatActivity extends AppCompatActivity {
         historialCargado = false;
         peerTyping = false;
         peerOnline = false;
+        isGroupChat = false;
+        groupMembersSubtitle = "";
         otherUserLastSeenIso = "";
 
+        if (btnInfoGrupo != null) {
+            btnInfoGrupo.setVisibility(View.GONE);
+        }
+
         tvNombreContactoChat.setText(otherUserName);
-        ivAvatarContactoChat.setImageResource(android.R.drawable.sym_def_app_icon);
+        ivAvatarContactoChat.setImageResource(android.R.drawable.ic_menu_camera);
         if (!otherUserAvatar.trim().isEmpty()) {
             cargarAvatarContacto(otherUserAvatar);
         }
 
         if (currentUserId != null && !currentUserId.isEmpty()) {
+            cargarMiembrosConversacion();
             cargarMensajes();
             cargarUltimaConexionContacto();
             conectarTiempoReal();
@@ -194,14 +357,13 @@ public class ChatActivity extends AppCompatActivity {
     protected void onStart() {
         super.onStart();
         isActivityVisible = true;
-
         activeConversationId = conversationId != null ? conversationId : "";
 
-        if (!accessToken.isEmpty()) {
+        if (!accessToken.isEmpty() && messageRepository != null) {
             messageRepository.updateMyLastSeen(accessToken);
         }
 
-        if (currentUserId != null && !currentUserId.isEmpty() && !conversationId.isEmpty()) {
+        if (historialCargado && currentUserId != null && !currentUserId.isEmpty() && !conversationId.isEmpty()) {
             conectarTiempoReal();
             cargarUltimaConexionContacto();
             messageRepository.markMessagesAsRead(accessToken, conversationId, currentUserId);
@@ -211,7 +373,6 @@ public class ChatActivity extends AppCompatActivity {
     @Override
     protected void onStop() {
         isActivityVisible = false;
-
         activeConversationId = "";
 
         detenerEstadoEscrituraLocal();
@@ -307,12 +468,13 @@ public class ChatActivity extends AppCompatActivity {
             }
         }
     }
+
     private void mostrarDialogoEliminarMensaje(MessageItem mensaje) {
         if (mensaje == null || mensaje.getId() == null || mensaje.isDeleted()) {
             return;
         }
 
-        new androidx.appcompat.app.AlertDialog.Builder(this)
+        new AlertDialog.Builder(this)
                 .setTitle("Eliminar mensaje")
                 .setMessage("¿Deseas eliminar este mensaje para todos?")
                 .setPositiveButton("Eliminar para todos", (dialog, which) -> {
@@ -337,6 +499,7 @@ public class ChatActivity extends AppCompatActivity {
                 .setNegativeButton("Cancelar", null)
                 .show();
     }
+
     private void inicializarUsuarioYMensajes() {
         tvEstadoChat.setText("Conectando...");
 
@@ -350,6 +513,7 @@ public class ChatActivity extends AppCompatActivity {
                             messageAdapter = new MessageAdapter(currentUserId);
                             messageAdapter.setOnMessageLongClickListener(ChatActivity.this::mostrarDialogoEliminarMensaje);
                             rvMensajes.setAdapter(messageAdapter);
+                            cargarMiembrosConversacion();
                             cargarMensajes();
                             cargarUltimaConexionContacto();
                             conectarTiempoReal();
@@ -359,6 +523,44 @@ public class ChatActivity extends AppCompatActivity {
                     @Override
                     public void onError(String error) {
                         runOnUiThread(() -> tvEstadoChat.setText("Error: " + error));
+                    }
+                }
+        );
+    }
+
+    private void cargarMiembrosConversacion() {
+        if (messageRepository == null || currentUserId == null || conversationId.isEmpty()) {
+            return;
+        }
+        messageRepository.fetchConversationMembers(
+                accessToken,
+                conversationId,
+                currentUserId,
+                new MessageRepository.GroupMembersCallback() {
+                    @Override
+                    public void onSuccess(
+                            boolean isGroup,
+                            List<String> memberNames,
+                            Map<String, String> memberNamesMap,
+                            Map<String, String> memberAvatarsMap,
+                            ArrayList<Usuario> membersList
+                    ) {
+                        isGroupChat = isGroup;
+                        if (btnInfoGrupo != null) {
+                            btnInfoGrupo.setVisibility(isGroup ? View.VISIBLE : View.GONE);
+                        }
+
+                        if (messageAdapter != null) {
+                            messageAdapter.setGroupInfo(isGroup, memberNamesMap, memberAvatarsMap);
+                        }
+                        if (isGroup && memberNames != null && !memberNames.isEmpty()) {
+                            groupMembersSubtitle = TextUtils.join(", ", memberNames);
+                            actualizarTextoEstadoContacto();
+                        }
+                    }
+
+                    @Override
+                    public void onError(String errorMessage) {
                     }
                 }
         );
@@ -379,7 +581,19 @@ public class ChatActivity extends AppCompatActivity {
                         if (messageAdapter != null && message != null) {
                             boolean agregado = messageAdapter.agregarMensaje(message);
                             if (agregado) {
-                                rvMensajes.scrollToPosition(messageAdapter.getItemCount() - 1);
+                                if (barraBusquedaChat.getVisibility() == View.VISIBLE) {
+                                    String filtro = etBuscarEnChat.getText().toString();
+                                    if (!filtro.trim().isEmpty()) {
+                                        matchingPositions = messageAdapter.getMatchingPositions();
+                                        if (!matchingPositions.isEmpty()) {
+                                            tvContadorBusquedaChat.setText(
+                                                    (currentMatchIndex + 1) + "/" + matchingPositions.size()
+                                            );
+                                        }
+                                    }
+                                } else {
+                                    rvMensajes.scrollToPosition(messageAdapter.getItemCount() - 1);
+                                }
                             }
 
                             if (!message.isSentByMe(currentUserId)
@@ -423,8 +637,9 @@ public class ChatActivity extends AppCompatActivity {
 
                     @Override
                     public void onError(String errorMessage) {
-                        // Mantiene la conversación funcional vía REST aunque falle el canal en vivo
+                        Toast.makeText(ChatActivity.this, errorMessage, Toast.LENGTH_LONG).show();
                     }
+
                     @Override
                     public void onMessageDeleted(String messageId) {
                         if (messageAdapter != null) {
@@ -453,7 +668,6 @@ public class ChatActivity extends AppCompatActivity {
 
                     @Override
                     public void onError(String errorMessage) {
-                        // Si falla, conserva el estado actual sin interrumpir el chat
                     }
                 }
         );
@@ -462,6 +676,8 @@ public class ChatActivity extends AppCompatActivity {
     private void actualizarTextoEstadoContacto() {
         if (peerTyping) {
             tvEstadoChat.setText("Escribiendo...");
+        } else if (isGroupChat) {
+            tvEstadoChat.setText(!groupMembersSubtitle.isEmpty() ? groupMembersSubtitle : "Grupo");
         } else if (peerOnline) {
             tvEstadoChat.setText("En línea");
         } else if (historialCargado) {
@@ -545,7 +761,11 @@ public class ChatActivity extends AppCompatActivity {
                         historialCargado = true;
                         messageAdapter.actualizarMensajes(messages);
                         if (!messages.isEmpty()) {
-                            rvMensajes.scrollToPosition(messageAdapter.getItemCount() - 1);
+                            if (!targetMessageId.isEmpty()) {
+                                desplazarAMensajeObjetivo(messageAdapter, messages);
+                            } else {
+                                rvMensajes.scrollToPosition(messageAdapter.getItemCount() - 1);
+                            }
                         }
                         messageRepository.markMessagesAsRead(accessToken, conversationId, currentUserId);
                         actualizarTextoEstadoContacto();
@@ -558,6 +778,24 @@ public class ChatActivity extends AppCompatActivity {
                     }
                 }
         );
+    }
+
+    private void desplazarAMensajeObjetivo(MessageAdapter adapter, List<MessageItem> messages) {
+        int targetPos = -1;
+        if (messages != null) {
+            for (int i = 0; i < messages.size(); i++) {
+                if (targetMessageId.equals(messages.get(i).getId())) {
+                    targetPos = i;
+                    break;
+                }
+            }
+        }
+        targetMessageId = "";
+        if (targetPos >= 0) {
+            rvMensajes.scrollToPosition(targetPos);
+        } else if (adapter.getItemCount() > 0) {
+            rvMensajes.scrollToPosition(adapter.getItemCount() - 1);
+        }
     }
 
     private void intentarEnviarMensaje() {
@@ -630,11 +868,68 @@ public class ChatActivity extends AppCompatActivity {
         });
     }
 
+    private void enviarImagenSeleccionada(Uri imageUri) {
+        if (enviando || currentUserId == null || currentUserId.isEmpty() || conversationId.isEmpty()) {
+            return;
+        }
+
+        enviando = true;
+        btnEnviarMensaje.setEnabled(false);
+        if (btnAdjuntarImagen != null) {
+            btnAdjuntarImagen.setEnabled(false);
+        }
+        Toast.makeText(this, "Enviando imagen...", Toast.LENGTH_SHORT).show();
+
+        messageRepository.sendImageMessage(
+                this,
+                accessToken,
+                conversationId,
+                currentUserId,
+                imageUri,
+                new MessageRepository.SendMessageCallback() {
+                    @Override
+                    public void onSuccess(MessageItem sentMessage) {
+                        enviando = false;
+                        btnEnviarMensaje.setEnabled(true);
+                        if (btnAdjuntarImagen != null) {
+                            btnAdjuntarImagen.setEnabled(true);
+                        }
+                        if (messageAdapter != null && messageAdapter.agregarMensaje(sentMessage)) {
+                            rvMensajes.scrollToPosition(messageAdapter.getItemCount() - 1);
+                        }
+                    }
+
+                    @Override
+                    public void onError(String errorMessage) {
+                        enviando = false;
+                        btnEnviarMensaje.setEnabled(true);
+                        if (btnAdjuntarImagen != null) {
+                            btnAdjuntarImagen.setEnabled(true);
+                        }
+                        Toast.makeText(ChatActivity.this, errorMessage, Toast.LENGTH_LONG).show();
+                    }
+                }
+        );
+    }
+
+    private void abrirPantallaIntegrantesGrupo() {
+        if (!isGroupChat || conversationId.isEmpty()) {
+            return;
+        }
+        Intent intent = new Intent(this, GroupMembersActivity.class);
+        intent.putExtra(GroupMembersActivity.EXTRA_CONVERSATION_ID, conversationId);
+        intent.putExtra(GroupMembersActivity.EXTRA_GROUP_NAME, otherUserName);
+        startActivity(intent);
+    }
+
     @Override
     protected void onDestroy() {
         uiHandler.removeCallbacksAndMessages(null);
         if (messageRepository != null) {
             messageRepository.disconnectRealtime();
+        }
+        if (messageAdapter != null) {
+            messageAdapter.liberarRecursos();
         }
         avatarExecutor.shutdownNow();
         super.onDestroy();
